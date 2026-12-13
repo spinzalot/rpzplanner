@@ -196,6 +196,24 @@ try {
       await page.screenshot({ path: join(shots, 'uses-popup-desktop.png') });
       await page.locator('#grid .cell[data-i="3"]').click();
       check(!(await page.isVisible('#usesPop')) && await page.getAttribute('#grid .cell[data-i="3"]', 'aria-pressed') === 'true', 'reuse badge: a tap elsewhere closes it (and selects that tile)');
+      // Safari may report a tap inside a <button> as on the button: a click on the tile at the badge's position counts.
+      const sel0 = await page.getAttribute('#grid .cell[data-i="2"]', 'aria-pressed');
+      await page.evaluate(() => {
+        const cell = document.querySelector('#grid .cell[data-i="2"]'), r = cell.querySelector('.uses').getBoundingClientRect();
+        cell.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+      });
+      check(await page.isVisible('#usesPop') && await page.getAttribute('#grid .cell[data-i="2"]', 'aria-pressed') === sel0, 'reuse badge: a click reported on the tile at the badge shows the popup');
+      await page.mouse.click(5, 5);
+      // A fingertip just outside the badge (6 px left of it) still counts.
+      const bb = await page.locator('#grid .cell[data-i="2"] .uses').boundingBox();
+      await page.mouse.click(bb.x - 6, bb.y + bb.height / 2);
+      check(await page.isVisible('#usesPop'), 'reuse badge: a tap 6 px outside the badge shows the popup');
+      await page.mouse.click(5, 5);
+      // Help shows the page version.
+      await page.locator('.help-btn').click();
+      await page.waitForSelector('#helpBody .pagever');
+      check(/Page version \d{4}-\d{2}-\d{2}/.test(await page.textContent('#helpBody .pagever')), 'Help shows the page version');
+      await page.locator('#helpClose').click();
       await page.click('#viewDetails');
       await page.screenshot({ path: join(shots, 'as-run-6wk-desktop.png'), fullPage: true });
       await page.click('#viewGraphs');

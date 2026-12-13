@@ -10,6 +10,8 @@ const LENGTHS = [20, 30, 45, 60, 75, 90];
 const ZN = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5', 'Z6', 'Z7'];
 const SHORT = { PZE: 'PZE', PZ: 'PZ', PZMax: 'PZMax', PZR: 'PZR', ProC: 'Pro', FTP: 'FTP', Other: 'Other' };
 const TYPE_LABEL = { PZE: 'PZE', PZ: 'PZ', PZMax: 'PZMax', PZR: 'PZR', ProC: 'Pro Cyclist', FTP: 'FTP', Other: 'Other' };
+// Shown at the foot of Help, so a designer can tell whether the phone has the newest page (bump with ?v= in index.html).
+const PAGE_VERSION = '2026-12-13.2';
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
@@ -629,8 +631,21 @@ function usesBadge(p) {
 // Tapping a reuse badge shows its "Used in … last rpz-NN" in a small popup by the badge (phones show no hover
 // tooltips). The tap doesn't select the tile; a tap anywhere else, scrolling or Esc closes it.
 function hideUsesPop() { $('usesPop').hidden = true; }
+// Found by the tap's position, not e.target: Safari may report a tap inside a <button> as on the button itself,
+// and a fingertip easily lands just outside a 13px badge (USES_SLOP px around it counts).
+const USES_SLOP = 10;
+function usesBadgeAt(e) {
+  const direct = e.target.closest && e.target.closest('.uses[data-uses]');
+  if (direct) return direct;
+  const box = e.target.closest && e.target.closest('.cell, .alt');
+  if (!box || !Number.isFinite(e.clientX)) return null;
+  return [...box.querySelectorAll('.uses[data-uses]')].find(b => {
+    const r = b.getBoundingClientRect();
+    return e.clientX >= r.left - USES_SLOP && e.clientX <= r.right + USES_SLOP && e.clientY >= r.top - USES_SLOP && e.clientY <= r.bottom + USES_SLOP;
+  }) || null;
+}
 document.addEventListener('click', e => {
-  const b = e.target.closest('.uses[data-uses]');
+  const b = usesBadgeAt(e);
   if (!b || moveFrom != null || !$('usesPop').hidden && $('usesPop').dataset.for === b.dataset.uses + b.getBoundingClientRect().top) { hideUsesPop(); return; }
   e.preventDefault(); e.stopPropagation();
   const pop = $('usesPop'), r = b.getBoundingClientRect();
@@ -1132,7 +1147,7 @@ let helpLoaded = null;
 function loadHelp() {
   return helpLoaded || (helpLoaded = fetch('help.html').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(t => {
     const c = new DOMParser().parseFromString(t, 'text/html').getElementById('helpContent');
-    $('helpBody').innerHTML = c ? c.innerHTML : '<p class="muted">Help is unavailable right now.</p>';
+    $('helpBody').innerHTML = (c ? c.innerHTML : '<p class="muted">Help is unavailable right now.</p>') + `<p class="small muted pagever">Page version ${PAGE_VERSION}</p>`;
     $('helpBody').querySelectorAll('details').forEach(x => x.addEventListener('toggle', () => {
       if (x.open) [...x.parentElement.children].forEach(o => { if (o !== x && o.tagName === 'DETAILS') o.open = false; });
     }));
