@@ -17,7 +17,12 @@
   <h1>RPZ Program Designer</h1>
   <span class="data" id="dataStatus"></span>
   <span class="spacer"></span>
-  <button class="btn open-settings" id="openSettings" type="button">Settings</button>
+  <span class="ls-bar" role="group" aria-label="Wish list and charts">
+    <button type="button" class="btn lschip icon" data-pop="wishPanel" aria-label="Wish list" title="Wish list">✨</button>
+    <button type="button" class="btn lschip" data-pop="tssPane" aria-label="Weekly TSS chart" title="Weekly TSS chart">TSS</button>
+    <button type="button" class="btn lschip" data-pop="zonePane" aria-label="Zone minutes by week" title="Zone minutes by week">Zones</button>
+  </span>
+  <button class="btn open-settings icon" id="openSettings" type="button" aria-label="Settings" title="Settings">⚙</button>
   <button class="btn help-btn" type="button" data-help="" title="Help" aria-label="Help">?</button>
   <span class="data" id="who" hidden></span>
   <button class="btn" id="signOutBtn" type="button" hidden>Sign out</button>
@@ -28,6 +33,7 @@
     <div class="row" style="justify-content:space-between">
       <h2>Settings<button type="button" class="hq" data-help="h-settings" aria-label="Help with settings" title="Help with settings">?</button></h2>
       <button class="btn close-settings" id="closeSettings" type="button" hidden>Done</button>
+      <button type="button" class="pop-x" data-popclose aria-label="Close" title="Close">✕</button>
     </div>
 
     <div class="field">
@@ -155,7 +161,8 @@
         <div class="small muted" id="openInfo" hidden><span id="openMsg"></span> <button type="button" class="btn small" id="openNewer" hidden>Show it</button></div>
         <div class="warnline" id="moveOld" hidden><span id="moveOldMsg"></span> <button type="button" class="btn small primary" id="moveOldBtn">Move them</button></div>
       </div>
-      <details class="panel wishes" id="wishPanel" open>
+      <details class="panel wishes popup" id="wishPanel" open>
+        <button type="button" class="pop-x" data-popclose aria-label="Close" title="Close">✕</button>
         <summary><h3>Wish list</h3><span class="small muted" id="wishSum"></span><button type="button" class="hq" data-help="h-wishes" aria-label="Help with the wish list" title="Help with the wish list">?</button></summary>
         <div class="small muted">For the program picked at the top. Both designers see this list.</div>
         <p class="warnline" id="wishLoadMsg" hidden></p>
@@ -169,21 +176,29 @@
         <div id="wishConfirm"></div>
       </details>
       <div class="drafts" id="draftTabs"></div>
-      <div class="panel summary" style="margin-top:12px">
+      <div class="panel summary" id="summaryPanel" style="margin-top:12px">
+        <div class="popup" id="tssPane" aria-label="Weekly TSS chart">
+        <button type="button" class="pop-x" data-popclose aria-label="Close" title="Close">✕</button>
         <h3>Weekly TSS: target vs draft<button type="button" class="hq" data-help="h-charts" aria-label="Help with the charts" title="Help with the charts">?</button></h3>
         <div id="tssChart"></div>
+        </div>
+        <div class="popup" id="zonePane" aria-label="Zone minutes by week">
+        <button type="button" class="pop-x" data-popclose aria-label="Close" title="Close">✕</button>
         <h3 style="margin-top:14px">Minutes in each zone by week<button type="button" class="hq" data-help="h-charts" aria-label="Help with the charts" title="Help with the charts">?</button></h3>
         <div id="zoneChart"></div>
+        </div>
+        <div id="summaryRest">
         <h3 style="margin-top:14px">Instructors: share of minutes vs target<button type="button" class="hq" data-help="h-charts" aria-label="Help with the charts" title="Help with the charts">?</button></h3>
         <p class="insline" id="insChips"></p>
         <ul class="warnings" id="warnings"></ul>
         <div class="small muted" id="compare"></div>
+        </div>
       </div>
       <div class="panel gridpanel" style="margin-top:12px; overflow-x:auto">
         <div class="movebar" id="moveBar" hidden><span id="moveMsg"></span><button type="button" class="hq" data-help="h-edit" aria-label="Help with moving rides" title="Help with moving rides">?</button><button class="btn" type="button" id="moveCancel">Cancel</button></div>
         <table class="prog" id="grid"></table>
       </div>
-      <div class="row" style="margin-top:12px">
+      <div class="row" id="actionRow" style="margin-top:12px">
         <button class="btn" type="button" id="undoBtn" disabled>Undo</button>
         <button class="btn" type="button" id="regen">Regenerate unlocked slots</button><button type="button" class="hq" data-help="h-edit" aria-label="Help with editing a draft" title="Help with editing a draft">?</button>
         <button class="btn" type="button" id="copyIds">Copy class IDs</button>
@@ -213,6 +228,7 @@
   <div class="helphead"><h2>Help</h2><button class="btn" type="button" id="helpClose">Close</button></div>
   <div class="help" id="helpBody"><p class="muted">Loading help…</p></div>
 </dialog>
+<div id="popBack" hidden></div>
 <div class="toast" id="toast" role="status"></div>
 <div class="toast act" id="actToast" role="status"><span id="actMsg"></span><button type="button" id="actBtn">Undo</button></div>
 

@@ -257,7 +257,7 @@ function generateNow(keepLocks = false) {
     drafts = generate(index, s, { count: 3, locks: lk, exclude: excluded, wishes: compiled(), seeds: keepLocks ? [Date.now() % 9973, 31, 47].map((x, i) => x + i * 101) : [11, 23, 37] });
     cur = 0; sel = null; moveFrom = null; wishStale = false;
     $('main').classList.remove('busy'); $('genBtn').disabled = false; $('genBtn').textContent = 'Generate 3 drafts';
-    $('settings').classList.remove('open');
+    closePops();
     renderAll();
   }, 30);
 }
@@ -606,6 +606,7 @@ function renderDetail() {
           <a class="small" href="https://cdn.sourdoughrides.com/${esc(a.id)}/full_graph.svg" target="_blank" rel="noopener">Graph</a></div>
       </div>`).join('') || '<p class="muted small">No other eligible classes for this slot.</p>'}`;
   el.classList.add('open');
+  el.scrollTop = 0;
   const lb = $('lockBtn');
   if (lb) lb.onclick = () => { if (!canEdit()) return; snapshot(); if (locked) delete locks[slot.key]; else locks[slot.key] = p.id; rebuild(); };
   const mb = $('moveBtn'); if (mb) mb.onclick = () => canEdit() && startMove(sel);
@@ -851,7 +852,7 @@ function canEdit() {
 function applyReadOnly() {
   document.body.classList.toggle('readonly', !editing);
   $('settings').querySelectorAll('input, select, button').forEach(x => {
-    if (x.classList.contains('hq') || x.id === 'closeSettings') return;
+    if (x.classList.contains('hq') || x.classList.contains('pop-x') || x.id === 'closeSettings') return;
     x.disabled = !editing;
   });
 }
@@ -1067,8 +1068,38 @@ $('helpClose').onclick = () => $('helpView').close();
 $('helpView').addEventListener('click', e => { if (e.target === $('helpView')) $('helpView').close(); });   // tap outside the sheet
 
 // ---------------- phone sheets ----------------
-$('openSettings').onclick = () => { $('settings').classList.add('open'); $('closeSettings').hidden = false; };
-$('closeSettings').onclick = () => { $('settings').classList.remove('open'); $('closeSettings').hidden = true; };
+// Popups: Settings (the gear, every width where settings aren't a side column), and on a phone held sideways the
+// wish list and the two charts (chips in the header). One open at a time; ✕, Done, a tap outside or Esc closes it.
+// Sideways = RPZ Challenges' phone rule; keep it in step with styles.css.
+const SIDEWAYS = matchMedia('(orientation: landscape) and (max-height: 500px) and (min-width: 600px)');
+const POPS = ['settings', 'wishPanel', 'tssPane', 'zonePane'];
+function closePops() {
+  for (const id of POPS) $(id).classList.remove('open');
+  $('closeSettings').hidden = true; $('popBack').hidden = true;
+  document.querySelectorAll('[data-pop]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+}
+function openPop(id) {
+  closePops();
+  const el = $(id);
+  el.classList.add('open');
+  if (id === 'settings') $('closeSettings').hidden = false;
+  if (id === 'wishPanel') el.open = true;
+  $('popBack').hidden = false;
+  document.querySelector(`[data-pop="${id}"]`)?.setAttribute('aria-pressed', 'true');
+  if ((id === 'tssPane' || id === 'zonePane') && drafts.length) renderSummary();   // charts fit the popup's width
+}
+$('openSettings').onclick = () => $('settings').classList.contains('open') ? closePops() : openPop('settings');
+$('closeSettings').onclick = closePops;
+$('popBack').onclick = closePops;
+document.querySelectorAll('[data-pop]').forEach(b => b.onclick = () => $(b.dataset.pop).classList.contains('open') ? closePops() : openPop(b.dataset.pop));
+document.querySelectorAll('[data-popclose]').forEach(b => b.onclick = e => { e.preventDefault(); closePops(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('popBack').hidden && !$('helpView').open) closePops(); });
+// Sideways, the wish list popup stays open (its heading doesn't fold it).
+$('wishPanel').querySelector('summary').addEventListener('click', e => { if (SIDEWAYS.matches) e.preventDefault(); });
+// Sideways, the instructor shares and warnings go in the TSS popup; otherwise under the charts as before.
+function placeSummaryRest() { (SIDEWAYS.matches ? $('tssPane') : $('summaryPanel')).appendChild($('summaryRest')); }
+SIDEWAYS.addEventListener('change', () => { closePops(); placeSummaryRest(); if (drafts.length) renderSummary(); });
+placeSummaryRest();
 
 // ---------------- start ----------------
 renderSaved();

@@ -52,7 +52,7 @@ In PowerShell, set the token first with `$env:RPZ_TOKEN="rpz1.…"`.
 
 ```
 node tests/engine-regression.mjs .local/catalog.json rpz-28   # re-drafts rpz-28 as of its start date, compares
-node tests/ui-smoke.mjs .local/catalog.json                    # Playwright, fake API: sign-in states, cache, desktop + phone, wish list
+node tests/ui-smoke.mjs .local/catalog.json                    # Playwright, fake API: sign-in states, cache, desktop + phone (upright and sideways), wish list
 node tests/wish-list.mjs .local/catalog.json                   # wish list with real classes: reader, must-haves, avoids, report
 ```
 

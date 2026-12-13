@@ -149,9 +149,17 @@ a { color: var(--accent); }
 .msg { color: var(--bad); }
 .msg[hidden] { display: none; }
 .close-sheet, .open-settings { display: none; }
+.ls-bar, .pop-x { display: none; }
+.btn.icon { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 18px; line-height: 1; }
+.open-settings.icon { display: none; }
+.lschip { padding: 4px 12px; border-radius: 999px; font-weight: 600; font-size: 14px; min-height: 34px; }
+.lschip[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); }
+.pop-x { position: absolute; top: 8px; right: 8px; z-index: 1; width: 34px; height: 34px; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink); font-size: 16px; line-height: 1; }
+.pop-x:hover { border-color: var(--accent); }
+#popBack[hidden] { display: none !important; }
 dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); max-width: min(680px, 92vw); width: 100%; }
 dialog textarea { width: 100%; height: 50vh; font: 12px ui-monospace, Menlo, monospace; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; }
-.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast { position: fixed; z-index: 50; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.show { opacity: 1; }
 .toast.act { display: flex; gap: 14px; align-items: center; }
 .toast.act.show { pointer-events: auto; }
@@ -220,7 +228,7 @@ td[draggable=true] .cell { cursor: grab; }
   .app { grid-template-columns: minmax(0, 1fr); padding: 12px; }
   #settings { display: none; }
   #settings.open { display: flex; position: fixed; inset: 0; max-height: none; z-index: 30; border-radius: 0; }
-  .open-settings { display: inline-block; }
+  .open-settings, .open-settings.icon { display: inline-grid; }
   /* Same weeks-by-days table as desktop, with compact tiles. */
   .gridpanel { padding: 6px; }
   table.prog { border-spacing: 3px; }
@@ -251,10 +259,55 @@ td[draggable=true] .cell { cursor: grab; }
   .wkhead { font-size: 13px; }
   .wkhead span { font-size: 9.5px; }
 }
+/* Phone held sideways (RPZ Challenges' rule; app.js SIDEWAYS matches it). A thin header (above the popups' backdrop, so a chip
+   switches straight to another popup) with the ✨ wish list,
+   TSS and Zones chips and the ⚙ gear, each opening a popup (one at a time, ✕ or a tap outside closes it); below it
+   two panes, each scrolling on its own: the class grid left, the tapped ride's details and alternatives right.
+   The edit bar and draft tabs sit above the panes, the button row below; the page scrolls between them. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 600px) {
+  header { position: sticky; top: 0; z-index: 45; height: 44px; padding: 4px 10px; gap: 6px 8px; flex-wrap: nowrap; }
+  header h1 { font-size: 16px; white-space: nowrap; }
+  header .data { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  header #dataStatus { flex: 1 1 0; }
+  header .spacer { display: none; }
+  header > :not(#dataStatus) { flex-shrink: 0; white-space: nowrap; }
+  #signOutBtn { padding: 4px 10px; }
+  .ls-bar { display: inline-flex; gap: 6px; }
+  .open-settings { display: inline-grid; }
+  .app { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); grid-template-areas: "top top" "tabs tabs" "grid detail" "btns btns"; gap: 8px; padding: 8px; }
+  main, #work { display: contents; }
+  #emptyState, #editBar { grid-area: top; }
+  #draftTabs { grid-area: tabs; }
+  #actionRow { grid-area: btns; }
+  #editBar { margin-bottom: 0; padding: 6px 10px; }
+  .tab { padding: 3px 10px; }
+  .tab b { font-size: 15px; }
+  #summaryPanel { display: contents; }
+  .gridpanel, #detail { margin-top: 0 !important; height: calc(100vh - 54px); height: calc(100dvh - 54px); overflow-y: auto; overscroll-behavior: contain; align-self: start; position: sticky; top: 50px; }
+  .gridpanel { grid-area: grid; }
+  #detail, #detail.open { grid-area: detail; display: grid; grid-auto-rows: max-content; align-content: start; position: sticky; inset: auto; top: 50px; max-height: none; z-index: auto; border-radius: 10px; box-shadow: none; padding-bottom: 14px; }
+  #detail .close-sheet { display: none; }
+  #actionRow { margin-top: 0 !important; }
+  /* Popups: centered over the page, above the backdrop. Closed ones (wish list and charts) aren't shown. */
+  #settings, #wishPanel, #tssPane { display: none; }
+  #zonePane { display: none; }
+  #settings.open, .popup.open { display: flex; flex-direction: column; position: fixed; z-index: 40; transform: translateX(-50%);
+    width: min(620px, 94vw); max-height: calc(100vh - 56px); max-height: calc(100dvh - 56px); overflow: auto; overscroll-behavior: contain; inset: auto; left: 50%; top: 50px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; padding-top: 12px; gap: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.35); margin: 0; }
+  #wishPanel.open { display: grid; }
+  #tssPane.open, #zonePane.open { display: flex; width: min(760px, 96vw); }
+  #zonePane h3 { margin-top: 0 !important; }
+  .popup > h3, .popup > summary, #settings h2 { padding-right: 40px; }
+  .pop-x { display: inline-grid; }
+  #settings .close-settings { display: none; }
+  #popBack { position: fixed; inset: 0; z-index: 35; background: rgba(10, 19, 24, .45); }
+  #wishPanel > summary { cursor: default; }
+  #wishPanel > summary::before { content: none; }
+}
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 /* Until the class data is loaded (signed out, not on the list, loading), only the sign-in panel shows. */
 .gated #settings, .gated #detail { visibility: hidden; }
-.gated .open-settings { display: none; }
+.gated .open-settings, .gated .open-settings.icon, .gated .ls-bar { display: none; }
 /* Help: a round "?" in the header, shown in every state (signed out too). */
 .help-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-weight: 700; font-size: 17px; text-decoration: none; color: var(--accent); }
 

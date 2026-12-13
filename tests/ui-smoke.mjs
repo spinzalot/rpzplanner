@@ -1,5 +1,6 @@
 // Browser check of the page: signed out, not on the list, expired sign-in, loading the catalog, the browser cache
-// (a repeat visit gets a 304 and no download), drafting, the details panel, and desktop and phone screenshots.
+// (a repeat visit gets a 304 and no download), drafting, the details panel, desktop and phone screenshots, and a phone held sideways
+// (gear and chip popups, grid and details side by side).
 // The Worker is faked with Playwright routes; the catalog comes from a local file (never committed).
 // Usage: node tests/ui-smoke.mjs [.local/catalog.json]   Screenshots go to tests/screenshots/ (git-ignored).
 import { createServer } from 'node:http';
@@ -357,6 +358,77 @@ try {
     check(/Open: .*\(mine\)/.test(await page.textContent('#openInfo')) && log.some(x => /^\/planner\/api\/designs\/\d+$/.test(x.path)), 'designs: a new visit opens the newest saved design');
     check(!errors.length, 'designs: no page errors ' + errors.join(' | '));
     await ctx.close();
+  }
+  // 7. Phone held sideways (iPhone 13 landscape): a thin header with ✨ / TSS / Zones chips and the ⚙ gear, each
+  // opening a popup (one at a time; ✕ or a tap outside closes it); below, the grid left and the ride's details
+  // right, each scrolling on its own. Portrait: the gear opens the full-screen settings, Done closes them.
+  {
+    const box = (page, sel) => page.locator(sel).boundingBox();
+    const scrolls = (page, sel) => page.locator(sel).evaluate(el => { const before = el.scrollTop; el.scrollTop = 120; const moved = el.scrollTop > before; el.scrollTop = before;
+      return moved && el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto'; });
+    const { page, ctx, errors } = await open(browser, { device: devices['iPhone 13 landscape'] });
+    await page.waitForSelector('#grid .cell', { timeout: 30000 });
+    const gear = page.getByRole('button', { name: 'Settings', exact: true });
+    check(await gear.isVisible() && (await gear.textContent()).trim() === '⚙', 'sideways: the ⚙ gear (named "Settings") is in the header');
+    for (const n of ['Wish list', 'Weekly TSS chart', 'Zone minutes by week']) check(await page.locator('header').getByRole('button', { name: n }).isVisible(), `sideways: "${n}" chip in the header`);
+    check(!(await visible(page, 'settings')) && !(await visible(page, 'wishPanel')) && !(await visible(page, 'tssPane')) && !(await visible(page, 'zonePane')), 'sideways: settings, wish list and charts start closed');
+    const [g, d] = [await box(page, '.gridpanel'), await box(page, '#detail')];
+    check(g && d && g.x + g.width <= d.x + 1 && Math.abs(g.y - d.y) < 2 && d.width > 200, `sideways: grid left, details right, side by side (${Math.round(g?.width)} + ${Math.round(d?.width)} px)`);
+    check(await scrolls(page, '.gridpanel'), 'sideways: the grid scrolls on its own');
+    await page.screenshot({ path: join(shots, 'sideways-loaded.png') });
+
+    // Tap a ride: its details fill the right pane; the grid stays uncovered.
+    await page.locator('.gridpanel').evaluate(el => el.scrollIntoView());
+    await page.locator('#grid .cell').nth(5).click();
+    await page.waitForTimeout(300);
+    const [g2, d2] = [await box(page, '.gridpanel'), await box(page, '#detail')];
+    check(await page.locator('#detail svg.profile').count() > 0 && await page.locator('#detail [data-swap]').count() > 0, 'sideways: tapping a ride shows its details and Swap in alternatives on the right');
+    check(g2.x + g2.width <= d2.x + 1 && await page.locator('#grid .cell').nth(5).isVisible() && !(await page.locator('#closeDetail').isVisible()), 'sideways: the details don\'t cover the grid (no bottom sheet, no Close)');
+    check(await scrolls(page, '#detail'), 'sideways: the details scroll on their own');
+    await page.screenshot({ path: join(shots, 'sideways-detail.png') });
+
+    // The gear: settings as a popup over the page; ✕ closes, and so does a tap outside.
+    await gear.click();
+    check(await visible(page, 'settings') && await visible(page, 'popBack'), 'sideways: the gear opens Settings as a popup');
+    const sb = await box(page, '#settings'), vp = page.viewportSize();
+    check(sb.x > 0 && sb.x + sb.width < vp.width, 'sideways: the Settings popup sits over the page, not full screen');
+    await page.screenshot({ path: join(shots, 'sideways-settings.png') });
+    await page.locator('#settings .pop-x').click();
+    check(!(await visible(page, 'settings')) && !(await visible(page, 'popBack')), 'sideways: ✕ closes Settings');
+    await gear.click();
+    await page.mouse.click(8, vp.height - 8);
+    check(!(await visible(page, 'settings')), 'sideways: a tap outside closes Settings');
+
+    // Chips: one popup at a time.
+    await page.locator('header').getByRole('button', { name: 'Wish list' }).click();
+    check(await visible(page, 'wishPanel') && await page.locator('#wishPanel h3').isVisible(), 'sideways: ✨ opens the wish list');
+    await page.screenshot({ path: join(shots, 'sideways-wishes.png') });
+    await page.locator('header').getByRole('button', { name: 'Weekly TSS chart' }).click();
+    check(await visible(page, 'tssPane') && !(await visible(page, 'wishPanel')), 'sideways: TSS closes the wish list and opens the TSS chart');
+    check(await page.locator('#tssPane #insChips').isVisible() && await page.locator('#tssChart svg').isVisible(), 'sideways: the TSS popup has the chart and the instructor shares');
+    await page.screenshot({ path: join(shots, 'sideways-tss.png') });
+    await page.locator('header').getByRole('button', { name: 'Zone minutes by week' }).click();
+    check(await visible(page, 'zonePane') && !(await visible(page, 'tssPane')) && await page.locator('#zoneChart svg').isVisible(), 'sideways: Zones swaps in the zone chart');
+    await page.screenshot({ path: join(shots, 'sideways-zones.png') });
+    await page.locator('#zonePane .pop-x').click();
+    check(!(await visible(page, 'zonePane')) && !(await visible(page, 'popBack')), 'sideways: ✕ closes the zone chart');
+    check(!errors.length, 'sideways: no page errors ' + errors.join(' | '));
+    await ctx.close();
+
+    // Portrait iPhone: the gear opens the full-screen settings and Done closes them; desktop has no gear.
+    const p = await open(browser, { device: devices['iPhone 13'] });
+    await p.page.waitForSelector('#grid .cell', { timeout: 30000 });
+    await p.page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const ps = await box(p.page, '#settings'), pv = p.page.viewportSize();
+    check(ps.width >= pv.width - 1 && await visible(p.page, 'closeSettings') && !(await p.page.locator('#settings .pop-x').isVisible()), 'portrait: the gear opens Settings full screen, with Done');
+    await p.page.locator('#closeSettings').click();
+    check(!(await visible(p.page, 'settings')) && await visible(p.page, 'summaryPanel') && await p.page.locator('#summaryPanel #insChips').count() === 1, 'portrait: Done closes Settings; charts and instructor shares stay on the page');
+    check(!p.errors.length, 'portrait: no page errors ' + p.errors.join(' | '));
+    await p.ctx.close();
+    const dk = await open(browser);
+    await dk.page.waitForSelector('#grid .cell', { timeout: 30000 });
+    check(!(await dk.page.getByRole('button', { name: 'Settings', exact: true }).isVisible()) && await visible(dk.page, 'settings') && !(await dk.page.locator('.ls-bar').isVisible()), 'desktop: settings stay a side column; no gear, no chips');
+    await dk.ctx.close();
   }
 } finally {
   await browser.close();
