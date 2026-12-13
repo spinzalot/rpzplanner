@@ -259,7 +259,7 @@ function renderTabs() {
     <button type="button" class="tab" aria-pressed="${i === cur}" data-i="${i}">
       <b>Draft ${'ABC'[i]}</b><span class="num">${Math.round(d.objective)} pts</span>
       ${i ? `<span class="small muted"> · shares ${d.sharedWithA ?? '–'} with A</span>` : ''}
-    </button>`).join('');
+    </button>`).join('') + '<button type="button" class="hq" data-help="h-quick" aria-label="Help with the three drafts" title="Help with the three drafts">?</button>';
 }
 $('draftTabs').addEventListener('click', e => {
   const b = e.target.closest('.tab'); if (!b) return;
@@ -377,7 +377,7 @@ function renderGrid() {
   const canDrag = matchMedia('(pointer: fine)').matches && moveFrom == null;
   $('moveBar').hidden = moveFrom == null;
   if (moveFrom != null) $('moveMsg').textContent = `Choose where week ${d.slots[moveFrom].week} ${d.slots[moveFrom].day}'s ride goes. The two swap places.`;
-  let h = `<thead><tr><th class="wk">Week</th>${DAYS.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>`;
+  let h = `<thead><tr><th class="wk">Week<button type="button" class="hq" data-help="h-grid" aria-label="Help with reading the grid" title="Help with reading the grid">?</button></th>${DAYS.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>`;
   for (const w of weeks) {
     const wt = d.weekTss[w - 1];
     const kind = S.enduranceWeeks.includes(w) ? 'Endurance' : 'Build';
@@ -547,7 +547,7 @@ function reasonList(rs) {
 function renderDetail() {
   const el = $('detail');
   const d = drafts[cur];
-  if (sel == null || !d) { el.classList.remove('open'); el.innerHTML = '<p class="muted small">Select a ride in the grid to see its score, reasons and alternatives.</p>'; return; }
+  if (sel == null || !d) { el.classList.remove('open'); el.innerHTML = '<p class="muted small">Select a ride in the grid to see its score, reasons and alternatives.<button type="button" class="hq" data-help="h-detail" aria-label="Help" title="Help">?</button></p>'; return; }
   const slot = d.slots[sel], p = d.picks[sel], locked = !!locks[slot.key];
   const alts = alternatives(index, effective(), d, slot.key, 10, excluded);
   const mm = p ? mismatch(p, slot) : [];
@@ -556,7 +556,7 @@ function renderDetail() {
   const parts = p ? [['Length', p.parts.length], ['TSS fit', p.parts.tss], ['Type', p.parts.type], ['Newness', p.parts.newness], ['Freshness', p.parts.fresh]] : [];
   el.innerHTML = `
     <div class="row" style="justify-content:space-between">
-      <h2>Week ${slot.week} · ${slot.day}</h2>
+      <h2>Week ${slot.week} · ${slot.day}<button type="button" class="hq" data-help="h-detail" aria-label="Help with ride details" title="Help with ride details">?</button></h2>
       <button type="button" class="btn close-sheet" id="closeDetail">Close</button>
     </div>
     <div class="small muted">Slot: ${slot.min} min · ${Object.keys(slot.types).map(t => TYPE_LABEL[t]).join(' / ')} · target TSS ${Math.round(slot.tssTarget)}</div>
@@ -582,7 +582,7 @@ function renderDetail() {
       <div class="parts">${parts.map(([k, v]) => `<span class="muted">${k}</span><span class="meter"><i style="width:${Math.round(v * 100)}%"></i></span><span class="num small">${Math.round(v * 100)}</span>`).join('')}</div>
       ${reasonList(p.reasons)}` : `<p class="muted">This slot is empty. Pick a ride from the alternatives below, or move another ride here.</p>
       <button type="button" class="btn" id="moveBtn">Move a ride here…</button>`}
-    <h3 style="margin-top:4px">Alternatives</h3>
+    <h3 style="margin-top:4px">Alternatives<button type="button" class="hq" data-help="h-detail" aria-label="Help with alternatives" title="Help with alternatives">?</button></h3>
     <div class="small muted">Points show the change to the whole program's score if swapped in.</div>
     ${alts.map(a => `
       <div class="alt">
@@ -661,6 +661,39 @@ $('loadDesign').onchange = e => {
   renderAll();
   toast('Opened ' + x.name);
 };
+
+// ---------------- help ----------------
+// help.html holds the text (loaded the first time Help opens). A ? with data-help="h-…" opens Help at that topic
+// (Settings parts are h-set-…); the ? in the header (data-help="") opens it with every topic collapsed.
+// One topic open at a time. Help is a dialog over the planner, so a draft in progress stays as it is.
+let helpLoaded = null;
+function loadHelp() {
+  return helpLoaded || (helpLoaded = fetch('help.html').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(t => {
+    const c = new DOMParser().parseFromString(t, 'text/html').getElementById('helpContent');
+    $('helpBody').innerHTML = c ? c.innerHTML : '<p class="muted">Help is unavailable right now.</p>';
+    $('helpBody').querySelectorAll('details').forEach(x => x.addEventListener('toggle', () => {
+      if (x.open) [...x.parentElement.children].forEach(o => { if (o !== x && o.tagName === 'DETAILS') o.open = false; });
+    }));
+  }).catch(() => { helpLoaded = null; $('helpBody').innerHTML = '<p class="muted">Couldn’t load help. Check your connection and try again.</p>'; }));
+}
+async function openHelp(id) {
+  if (!$('helpView').open) $('helpView').showModal();
+  await loadHelp();
+  $('helpBody').querySelectorAll('details').forEach(d => { d.open = false; });
+  const t = id && document.getElementById(id);
+  if (t && $('helpBody').contains(t)) {
+    for (let d = t; d; d = d.parentElement.closest('details')) d.open = true;
+    t.scrollIntoView({ block: 'start' });
+  } else $('helpView').scrollTop = 0;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-help]');
+  if (b) { e.preventDefault(); e.stopPropagation(); openHelp(b.dataset.help); return; }
+  const a = e.target.closest('#helpBody a[href^="#h-"]');   // links between topics
+  if (a) { e.preventDefault(); openHelp(a.getAttribute('href').slice(1)); }
+}, true);
+$('helpClose').onclick = () => $('helpView').close();
+$('helpView').addEventListener('click', e => { if (e.target === $('helpView')) $('helpView').close(); });   // tap outside the sheet
 
 // ---------------- phone sheets ----------------
 $('openSettings').onclick = () => { $('settings').classList.add('open'); $('closeSettings').hidden = false; };

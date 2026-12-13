@@ -18,7 +18,7 @@
   <span class="data" id="dataStatus"></span>
   <span class="spacer"></span>
   <button class="btn open-settings" id="openSettings" type="button">Settings</button>
-  <a class="btn help-btn" href="help.html" title="Help" aria-label="Help">?</a>
+  <button class="btn help-btn" type="button" data-help="" title="Help" aria-label="Help">?</button>
   <span class="data" id="who" hidden></span>
   <button class="btn" id="signOutBtn" type="button" hidden>Sign out</button>
 </header>
@@ -26,7 +26,7 @@
 <div class="app">
   <aside class="panel" id="settings" aria-label="Designer settings">
     <div class="row" style="justify-content:space-between">
-      <h2>Settings</h2>
+      <h2>Settings<button type="button" class="hq" data-help="h-settings" aria-label="Help with settings" title="Help with settings">?</button></h2>
       <button class="btn close-settings" id="closeSettings" type="button" hidden>Done</button>
     </div>
 
@@ -39,19 +39,19 @@
     </div>
 
     <div class="field">
-      <label for="asOf">Design as of</label>
+      <span><label for="asOf">Design as of</label><button type="button" class="hq" data-help="h-redraft" aria-label="Help with re-drafting a past Program" title="Help with re-drafting a past Program">?</button></span>
       <select id="asOf"></select>
       <span class="small muted">Pick a past program to re-draft it with only the classes and history available then.</span>
     </div>
 
     <div class="section">
-      <h3>Ride length (min)</h3>
+      <h3>Ride length (min)<button type="button" class="hq" data-help="h-set-length" aria-label="Help" title="Help">?</button></h3>
       <div class="grid4" id="lengths"></div>
       <div class="grid3" id="longSat"></div>
     </div>
 
     <div class="section">
-      <h3>Weekly TSS</h3>
+      <h3>Weekly TSS<button type="button" class="hq" data-help="h-set-tss" aria-label="Help" title="Help">?</button></h3>
       <div class="grid3">
         <label for="tssEnd">Endurance wk<input type="number" id="tssEnd" step="5"></label>
         <label for="tssB0">Build start<input type="number" id="tssB0" step="5"></label>
@@ -62,7 +62,7 @@
     </div>
 
     <div class="section">
-      <h3>Class types, build weeks</h3>
+      <h3>Class types, build weeks<button type="button" class="hq" data-help="h-set-types" aria-label="Help" title="Help">?</button></h3>
       <span class="lbl">Mon and Thu (0 = never)</span>
       <div class="grid3" id="hardTypes"></div>
       <span class="lbl">Saturday</span>
@@ -71,14 +71,14 @@
     </div>
 
     <div class="section">
-      <h3>Warm-up spin-ups</h3>
+      <h3>Warm-up spin-ups<button type="button" class="hq" data-help="h-set-spin" aria-label="Help" title="Help">?</button></h3>
       <span class="small muted">Untargeted warm-up time is filled with spin-ups: effort split evenly between Z2 and Z3, recovery in Z1. Seconds per effort and recovery:</span>
       <div class="spin-table" id="spinTable"></div>
       <select id="spinAdd" style="width:auto"></select>
     </div>
 
     <div class="section">
-      <h3>Freshness</h3>
+      <h3>Freshness<button type="button" class="hq" data-help="h-set-fresh" aria-label="Help" title="Help">?</button></h3>
       <div class="field">
         <label for="half">Favor newer classes: score halves every <b id="halfV" class="num"></b> months</label>
         <input type="range" id="half" min="6" max="60" step="3">
@@ -95,7 +95,7 @@
 
     <div class="section">
       <div class="row" style="justify-content:space-between">
-        <h3>Instructors</h3>
+        <h3>Instructors<button type="button" class="hq" data-help="h-set-ins" aria-label="Help" title="Help">?</button></h3>
       </div>
       <div class="row">
         <button class="btn small" type="button" id="sharesRecent">Match last 6 months of classes</button>
@@ -107,7 +107,7 @@
     </div>
 
     <div class="section">
-      <h3>Removed from this design</h3>
+      <h3>Removed from this design<button type="button" class="hq" data-help="h-set-removed" aria-label="Help" title="Help">?</button></h3>
       <span class="small muted">These classes won't be picked again. Restore one to allow it.</span>
       <div id="excludedList" class="excl-list"></div>
     </div>
@@ -122,7 +122,7 @@
         <p class="muted" id="loadingMsg">Checking your sign-in…</p>
       </div>
       <div id="gateSignin" hidden>
-        <h2>Sign in to start</h2>
+        <h2>Sign in to start<button type="button" class="hq" data-help="h-signin" aria-label="Help with signing in" title="Help with signing in">?</button></h2>
         <p>The planner is for the RPZ program designers. Sign in the way you sign in to RPZ Challenges.</p>
         <div class="signins">
           <button class="btn discord" type="button" id="discordBtn">Sign in with Discord</button>
@@ -130,13 +130,13 @@
         </div>
       </div>
       <div id="gateDenied" hidden>
-        <h2>This account isn’t on the planner list</h2>
+        <h2>This account isn’t on the planner list<button type="button" class="hq" data-help="h-signin" aria-label="Help with signing in" title="Help with signing in">?</button></h2>
         <p>The planner is open to the program designers only. If you should have access, send Jim this:</p>
         <p class="idbox"><b id="deniedName"></b><br><code id="deniedId"></code></p>
         <button class="btn" type="button" id="deniedOut">Sign in with another account</button>
       </div>
       <div id="gateError" hidden>
-        <h2>Couldn’t load the class data</h2>
+        <h2>Couldn’t load the class data<button type="button" class="hq" data-help="h-trouble" aria-label="Help" title="Help">?</button></h2>
         <p class="muted" id="errorMsg"></p>
         <button class="btn primary" type="button" id="retryBtn">Try again</button>
       </div>
@@ -146,32 +146,32 @@
     <div id="work" hidden>
       <div class="drafts" id="draftTabs"></div>
       <div class="panel summary" style="margin-top:12px">
-        <h3>Weekly TSS: target vs draft</h3>
+        <h3>Weekly TSS: target vs draft<button type="button" class="hq" data-help="h-charts" aria-label="Help with the charts" title="Help with the charts">?</button></h3>
         <div id="tssChart"></div>
-        <h3 style="margin-top:14px">Minutes in each zone by week</h3>
+        <h3 style="margin-top:14px">Minutes in each zone by week<button type="button" class="hq" data-help="h-charts" aria-label="Help with the charts" title="Help with the charts">?</button></h3>
         <div id="zoneChart"></div>
-        <h3 style="margin-top:14px">Instructors: share of minutes vs target</h3>
+        <h3 style="margin-top:14px">Instructors: share of minutes vs target<button type="button" class="hq" data-help="h-charts" aria-label="Help with the charts" title="Help with the charts">?</button></h3>
         <p class="insline" id="insChips"></p>
         <ul class="warnings" id="warnings"></ul>
         <div class="small muted" id="compare"></div>
       </div>
       <div class="panel gridpanel" style="margin-top:12px; overflow-x:auto">
-        <div class="movebar" id="moveBar" hidden><span id="moveMsg"></span><button class="btn" type="button" id="moveCancel">Cancel</button></div>
+        <div class="movebar" id="moveBar" hidden><span id="moveMsg"></span><button type="button" class="hq" data-help="h-edit" aria-label="Help with moving rides" title="Help with moving rides">?</button><button class="btn" type="button" id="moveCancel">Cancel</button></div>
         <table class="prog" id="grid"></table>
       </div>
       <div class="row" style="margin-top:12px">
         <button class="btn" type="button" id="undoBtn" disabled>Undo</button>
-        <button class="btn" type="button" id="regen">Regenerate unlocked slots</button>
+        <button class="btn" type="button" id="regen">Regenerate unlocked slots</button><button type="button" class="hq" data-help="h-edit" aria-label="Help with editing a draft" title="Help with editing a draft">?</button>
         <button class="btn" type="button" id="copyIds">Copy class IDs</button>
         <button class="btn" type="button" id="copyReddit">Copy Reddit post</button>
         <button class="btn" type="button" id="saveDesign">Save in this browser</button>
-        <select id="loadDesign" style="width:auto"><option value="">Open saved…</option></select>
+        <select id="loadDesign" style="width:auto"><option value="">Open saved…</option></select><button type="button" class="hq" data-help="h-save" aria-label="Help with copying out and saving" title="Help with copying out and saving">?</button>
       </div>
     </div>
   </main>
 
   <aside class="panel" id="detail" aria-label="Slot details">
-    <p class="muted small">Select a ride in the grid to see its score, reasons and alternatives.</p>
+    <p class="muted small">Select a ride in the grid to see its score, reasons and alternatives.<button type="button" class="hq" data-help="h-detail" aria-label="Help" title="Help">?</button></p>
   </aside>
 </div>
 
@@ -182,6 +182,10 @@
   </div>
   <p class="small muted" style="margin-top:0">Your browser blocked automatic copying. Select all and copy the text below.</p>
   <textarea id="copyText" readonly></textarea>
+</dialog>
+<dialog id="helpView" aria-label="Help">
+  <div class="helphead"><h2>Help</h2><button class="btn" type="button" id="helpClose">Close</button></div>
+  <div class="help" id="helpBody"><p class="muted">Loading help…</p></div>
 </dialog>
 <div class="toast" id="toast" role="status"></div>
 <div class="toast act" id="actToast" role="status"><span id="actMsg"></span><button type="button" id="actBtn">Undo</button></div>

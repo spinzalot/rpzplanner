@@ -10,21 +10,6 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
-<style>
-.help { max-width: 760px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
-.help .panel { display: grid; gap: 10px; }
-.help h2 { font-size: 22px; }
-.help p, .help ul, .help ol { margin: 0; }
-.help ul, .help ol { padding-left: 1.3em; display: grid; gap: 5px; }
-.help .toc { columns: 2 220px; list-style: none; padding: 0; display: block; }
-.help .toc li { margin: 0 0 5px; break-inside: avoid; }
-.help a { color: var(--accent); }
-.help kbd { font: 600 12px/1 var(--font-body); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; background: var(--bg); }
-.help .chip { display: inline-block; font-size: 12px; font-weight: 700; padding: 0 5px; border-radius: 4px; color: var(--on-zone); }
-.help .zones { display: flex; flex-wrap: wrap; gap: 4px; }
-.help .zones span { font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 4px; color: var(--on-zone); }
-a.back { text-decoration: none; }
-</style>
 </head>
 <body>
 <header>
@@ -33,45 +18,31 @@ a.back { text-decoration: none; }
   <a class="btn back" href="./">← Back to the planner</a>
 </header>
 
-<div class="help">
+<main class="help">
+<!-- The planner loads everything inside #helpContent into its Help screen. Each topic's id (h-…) is what its ? buttons open;
+     Settings parts are h-set-…. One topic open at a time. -->
+<div id="helpContent">
 
-  <section class="panel" id="h-start">
-    <h2>What this is</h2>
+  <details id="h-start"><summary>What this is</summary><div class="hb">
     <p>The RPZ Planner drafts 6- and 9-week redditPZ Programs. You tell it the shape of the Program (ride lengths,
     weekly TSS, class types, instructor mix), and it picks classes from the full Peloton Power Zone library, then
     shows three different drafts to choose from. You can then swap, move, lock and remove rides until it looks
     right, and copy out the class list or a ready-to-paste Reddit post.</p>
     <p>Nothing you do here changes anything on RPZ Challenges, sourdoughrides.com or Peloton. It's a sketch pad:
     try things.</p>
-    <ul class="toc">
-      <li><a href="#h-signin">Signing in</a></li>
-      <li><a href="#h-quick">A first design in 5 minutes</a></li>
-      <li><a href="#h-grid">Reading the grid</a></li>
-      <li><a href="#h-detail">A ride's details and alternatives</a></li>
-      <li><a href="#h-edit">Moving, swapping, removing, undo</a></li>
-      <li><a href="#h-charts">The charts</a></li>
-      <li><a href="#h-settings">Settings, one by one</a></li>
-      <li><a href="#h-redraft">Re-drafting a past Program</a></li>
-      <li><a href="#h-save">Copying out and saving</a></li>
-      <li><a href="#h-phone">On a phone</a></li>
-      <li><a href="#h-how">How it picks classes</a></li>
-      <li><a href="#h-data">Where the data comes from</a></li>
-      <li><a href="#h-trouble">If something's wrong</a></li>
-    </ul>
-  </section>
+    <p>Tap any <span class="hq" aria-hidden="true">?</span> in the planner to jump straight to the help for that part.</p>
+  </div></details>
 
-  <section class="panel" id="h-signin">
-    <h2>Signing in</h2>
+  <details id="h-signin"><summary>Signing in</summary><div class="hb">
     <p>Sign in with Discord or Google, the same way you sign in to RPZ Challenges. If you're already signed in to
     RPZ Challenges in this browser, the planner signs you in by itself.</p>
     <p>The planner is open to the program designers only. If you see “This account isn't on the planner list”,
     send Jim the name and the id shown in the box (for example <code>discord:123…</code>), and he'll add you.</p>
     <p>The first visit downloads the class library (about 150 KB). After that it's kept in your browser, so the
     planner opens quickly and only downloads again when the class data has been refreshed.</p>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-quick">
-    <h2>A first design in 5 minutes</h2>
+  <details id="h-quick"><summary>A first design in 5 minutes</summary><div class="hb">
     <ol>
       <li>Open the planner. It drafts a 9-week Program straight away with the usual settings: Mon / Wed / Thu / Sat,
       45 / 45 / 45 / 60 minutes, 75 and 90 minute Saturdays in weeks 7 and 8.</li>
@@ -83,35 +54,31 @@ a.back { text-decoration: none; }
       <li>Tap <b>Regenerate unlocked slots</b> to re-draft everything you haven't locked.</li>
       <li>When you're happy, <b>Save in this browser</b>, then <b>Copy Reddit post</b> or <b>Copy class IDs</b>.</li>
     </ol>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-grid">
-    <h2>Reading the grid</h2>
+  <details id="h-grid"><summary>Reading the grid</summary><div class="hb">
     <p>One row per week, one column per ride day. On the left of each row: the week, whether it's an
     <b>Endurance</b> or <b>Build</b> week, and its TSS as <i>draft / target</i>.</p>
     <p>Each ride shows:</p>
     <ul>
       <li><b>Instructor's first name</b> and the <b>class type</b>:
-        <span class="chip" style="background:var(--z2)">PZE</span> endurance,
-        <span class="chip" style="background:var(--z4)">PZ</span> power zone,
-        <span class="chip" style="background:var(--z6)">PZMax</span>,
-        <span class="chip" style="background:var(--z1)">PZR</span> recovery,
-        <span class="chip" style="background:var(--z7); color:#fff">Pro</span> Pro Cyclist, plus FTP and Other.</li>
+        <span class="type t-PZE">PZE</span> endurance, <span class="type t-PZ">PZ</span> power zone,
+        <span class="type t-PZMax">PZMax</span>, <span class="type t-PZR">PZR</span> recovery,
+        <span class="type t-ProC">Pro</span> Pro Cyclist, <span class="type t-FTP">FTP</span> and <span class="type t-Other">Other</span>.</li>
       <li><b>Length</b> and <b>TSS</b>.</li>
       <li>A <b>zone bar</b>: how the class's time splits across the zones, Z1 on the left to Z7 on the right.
         <span class="zones"><span style="background:var(--z1)">Z1</span><span style="background:var(--z2)">Z2</span><span style="background:var(--z3)">Z3</span><span style="background:var(--z4)">Z4</span><span style="background:var(--z5)">Z5</span><span style="background:var(--z6)">Z6</span><span style="background:var(--z7)">Z7</span><span style="background:var(--nt)">No target</span></span></li>
-      <li>A <b>number badge</b> (like <b>1</b> or <b>2</b>): how many past RPZ Programs already used this class.
+      <li>A <b>number badge</b> (like <span class="uses">1</span> or <span class="uses">2</span>): how many past RPZ Programs already used this class.
       No badge means it's never been in one. Hover or long-press for when it was last used.</li>
-      <li><b>◐</b> partial data: Peloton's zone targets for this class have gaps, so its zone minutes are
+      <li><span class="partial">◐</span> partial data: Peloton's zone targets for this class have gaps, so its zone minutes are
       estimates. The planner never picks these by itself, but you can swap one in.</li>
       <li><b>🔒</b> locked: Regenerate won't touch this ride.</li>
       <li>An <b>amber outline</b>: the ride doesn't match its slot (wrong length, or a class type not planned for
       that day). Hover or long-press to see why. It's allowed, just flagged.</li>
     </ul>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-detail">
-    <h2>A ride's details and alternatives</h2>
+  <details id="h-detail"><summary>A ride's details and alternatives</summary><div class="hb">
     <p>Tap a ride to open its details:</p>
     <ul>
       <li><b>The slot</b> (length, type, target TSS) and <b>the class</b> (title, instructor, air date, TSS, score).</li>
@@ -124,10 +91,9 @@ a.back { text-decoration: none; }
       <li><b>Alternatives</b>: the 10 best other classes for this slot. The number is how much the whole Program's
       score would change if you swapped it in (a small minus is often fine: it's about taste). Tap <b>Swap in</b>.</li>
     </ul>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-edit">
-    <h2>Moving, swapping, removing, undo</h2>
+  <details id="h-edit"><summary>Moving, swapping, removing, undo</summary><div class="hb">
     <ul>
       <li><b>Move:</b> tap <b>Move…</b> in a ride's details, then tap the slot to move it to. The two rides swap
       places. Slots where it fits (same length and type) are highlighted. <b>Cancel</b> stops the move.
@@ -140,10 +106,9 @@ a.back { text-decoration: none; }
       <li><b>Regenerate unlocked slots</b> re-drafts every ride you haven't locked, keeping the locked ones and your
       removed list. <b>Generate 3 drafts</b> (in Settings) starts over with your current settings.</li>
     </ul>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-charts">
-    <h2>The charts</h2>
+  <details id="h-charts"><summary>The charts</summary><div class="hb">
     <ul>
       <li><b>Weekly TSS: target vs draft.</b> Bars are the draft's TSS per week; the black line is the target from
       Settings. Endurance weeks dip, build weeks ramp up.</li>
@@ -156,48 +121,48 @@ a.back { text-decoration: none; }
       <li><b>Warnings</b> below it point out an instructor 90 or more minutes off their target, or a slot with no class
       that fits its settings.</li>
     </ul>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-settings">
-    <h2>Settings, one by one</h2>
+  <details id="h-settings"><summary>Settings, one by one</summary><div class="hb">
     <p>Change any setting, then tap <b>Generate 3 drafts</b> at the bottom of Settings.</p>
-    <ul>
-      <li><b>Program length:</b> 6 or 9 weeks. Endurance weeks are 1, 5 and 9 (9 weeks) or 1 and 6 (6 weeks).
-      Wednesday is always a PZE.</li>
-      <li><b>Design as of:</b> see <a href="#h-redraft">Re-drafting a past Program</a>.</li>
-      <li><b>Ride length:</b> minutes for each day, plus the long Saturdays in the late build weeks.</li>
-      <li><b>Weekly TSS:</b> the endurance-week target, and where the build weeks start and end (they ramp evenly in
-      between). The line underneath shows every week's target. <b>Easy-time goal</b> sets the guidance above.</li>
-      <li><b>Class types, build weeks:</b> how much to favor each type on Mon/Thu and on Saturday. Higher means more
-      likely; <b>0 means never</b>. <b>Allow a PZR in the final week</b> lets the last week finish with a recovery ride.</li>
-      <li><b>Warm-up spin-ups:</b> many classes have no zone targets in the warm-up. The planner fills that time with
-      spin-ups at each instructor's usual pattern (seconds of effort and recovery: Matt 30/15, most others 30/30),
-      split between Z2 and Z3, to estimate the zone minutes. Add an instructor if theirs is different.</li>
-      <li><b>Freshness:</b>
+    <p><b>Program length:</b> 6 or 9 weeks. Endurance weeks are 1, 5 and 9 (9 weeks) or 1 and 6 (6 weeks).
+    Wednesday is always a PZE. <b>Design as of:</b> see <a href="#h-redraft">Re-drafting a past Program</a>.</p>
+      <details class="sub" id="h-set-length"><summary>Ride length</summary><div class="sb">
+        <p>Minutes for each day, plus the long Saturdays in the late build weeks.</p>
+      </div></details>
+      <details class="sub" id="h-set-tss"><summary>Weekly TSS</summary><div class="sb">
+        <p>The endurance-week target, and where the build weeks start and end (they ramp evenly in between). The line underneath shows every week's target. <b>Easy-time goal</b> sets the guidance under the zone chart and in the Reddit post.</p>
+      </div></details>
+      <details class="sub" id="h-set-types"><summary>Class types, build weeks</summary><div class="sb">
+        <p>How much to favor each type on Mon/Thu and on Saturday. Higher means more likely; <b>0 means never</b>. <b>Allow a PZR in the final week</b> lets the last week finish with a recovery ride.</p>
+      </div></details>
+      <details class="sub" id="h-set-spin"><summary>Warm-up spin-ups</summary><div class="sb">
+        <p>Many classes have no zone targets in the warm-up. The planner fills that time with spin-ups at each instructor's usual pattern (seconds of effort and recovery: Matt 30/15, most others 30/30), split between Z2 and Z3, to estimate the zone minutes. Add an instructor if theirs is different.</p>
+      </div></details>
+      <details class="sub" id="h-set-fresh"><summary>Freshness</summary><div class="sb">
         <ul>
           <li><b>Favor newer classes</b>: a class's newness score halves every this-many months.</li>
           <li><b>Goal fit ⟷ not used recently</b>: slide right to care more about avoiding classes from recent
           Programs, left to care more about fitting the TSS and length.</li>
           <li><b>Programs before a class can be reused</b>: a class from the last this-many Programs won't be picked.</li>
-        </ul></li>
-      <li><b>Instructors:</b> the priority order (top first, ↑ ↓ to reorder) and each instructor's target share of the
-      Program's minutes. <b>Match last 6 months of classes</b> sets the shares from how many minutes of Power Zone classes
-      each instructor released in the 6 months before the data date (or the <b>Design as of</b> date); <b>Shares from order</b> sets them from the order. Balance is by minutes, so a 90-minute
-      Saturday counts twice a 45.</li>
-      <li><b>Removed from this design:</b> classes you removed; <b>Restore</b> to allow one again.</li>
-    </ul>
-  </section>
+        </ul>
+      </div></details>
+      <details class="sub" id="h-set-ins"><summary>Instructors</summary><div class="sb">
+        <p>The priority order (top first, ↑ ↓ to reorder) and each instructor's target share of the Program's minutes. <b>Match last 6 months of classes</b> sets the shares from how many minutes of Power Zone classes each instructor released in the 6 months before the data date (or the <b>Design as of</b> date); <b>Shares from order</b> sets them from the order. Balance is by minutes, so a 90-minute Saturday counts twice a 45.</p>
+      </div></details>
+      <details class="sub" id="h-set-removed"><summary>Removed from this design</summary><div class="sb">
+        <p>Classes you removed from the grid. They won't be picked again in this design; <b>Restore</b> to allow one again.</p>
+      </div></details>
+  </div></details>
 
-  <section class="panel" id="h-redraft">
-    <h2>Re-drafting a past Program</h2>
+  <details id="h-redraft"><summary>Re-drafting a past Program</summary><div class="hb">
     <p><b>Design as of</b> lets you pick a past Program (rpz-28, say). The planner then drafts as of the day that
     Program started: only classes that had aired before then, and only the Programs before it count as
     “already used”. Comparing that draft with what was actually run is a good way to see how the planner thinks
     and to tune the settings. Set it back to <b>Now (latest data)</b> to design the next Program.</p>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-save">
-    <h2>Copying out and saving</h2>
+  <details id="h-save"><summary>Copying out and saving</summary><div class="hb">
     <ul>
       <li><b>Copy class IDs:</b> the Peloton class ids, one per line, in Program order (week 1 Mon, Wed, Thu, Sat,
       then week 2…), ready for setting the Program up.</li>
@@ -208,20 +173,18 @@ a.back { text-decoration: none; }
       Saved designs stay on this device and browser only: Blake's and Clarisa's aren't shared with each other yet.
       To share a draft, send the Reddit post or the class IDs.</li>
     </ul>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-phone">
-    <h2>On a phone</h2>
+  <details id="h-phone"><summary>On a phone</summary><div class="hb">
     <ul>
       <li>The <b>Settings</b> button at the top opens the settings as a full screen; <b>Done</b> closes it.</li>
       <li>Tapping a ride opens its details as a sheet from the bottom; <b>Close</b> puts it away.</li>
       <li>Drafting takes a second or two on a phone: that's the planner trying thousands of combinations.</li>
       <li><b>Add it to your home screen:</b> in Safari, tap Share, then <b>Add to Home Screen</b>.</li>
     </ul>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-how">
-    <h2>How it picks classes</h2>
+  <details id="h-how"><summary>How it picks classes</summary><div class="hb">
     <p>Every slot (week × day) gets a target length, class type and TSS. Each class that could go there gets a
     score from 0 to 100: how well its length and TSS fit, how much its type is wanted, how new it is, and how long
     since it was in a Program. The whole Program's score adds those up and takes points off for an instructor mix
@@ -230,18 +193,16 @@ a.back { text-decoration: none; }
     <p>The planner fills the hardest slots first, then tries tens of thousands of swaps and replacements, keeping
     changes that raise the score. Drafts B and C start differently and are steered away from repeating Draft A.
     The same settings always give the same three drafts; Regenerate gives new ones.</p>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-data">
-    <h2>Where the data comes from</h2>
+  <details id="h-data"><summary>Where the data comes from</summary><div class="hb">
     <p>The class library (titles, instructors, air dates, TSS, zone targets) and the list of past RPZ Programs come
     from Sean's sourdoughrides.com data, refreshed by Jim. The header shows the date of the current copy
     (“data from 2026-11-17”). Classes that aired after that date aren't in the planner yet: ask Jim for a refresh.</p>
     <p>Only the program designers can sign in. Your designs never leave your browser.</p>
-  </section>
+  </div></details>
 
-  <section class="panel" id="h-trouble">
-    <h2>If something's wrong</h2>
+  <details id="h-trouble"><summary>If something's wrong</summary><div class="hb">
     <ul>
       <li><b>“Your sign-in expired”:</b> sign in again.</li>
       <li><b>“Couldn't load the class data”:</b> check your connection and tap <b>Try again</b>.</li>
@@ -249,8 +210,23 @@ a.back { text-decoration: none; }
       zone data (◐), be on your removed list, or be blocked by “Programs before a class can be reused”.</li>
       <li>Anything else, or an idea: tell Jim on Discord.</li>
     </ul>
-  </section>
+  </div></details>
 
 </div>
+</main>
+<script>
+// Opened on its own (not inside the planner): one topic open at a time, and #h-… in the address opens that topic.
+const all = [...document.querySelectorAll('#helpContent details')];
+all.forEach(d => d.addEventListener('toggle', () => {
+  if (d.open) [...d.parentElement.children].forEach(o => { if (o !== d && o.tagName === 'DETAILS') o.open = false; });
+}));
+function show(id) {
+  const t = id && document.getElementById(id); if (!t) return;
+  for (let d = t; d; d = d.parentElement.closest('details')) d.open = true;
+  t.scrollIntoView({ block: 'start' });
+}
+addEventListener('hashchange', () => show(location.hash.slice(1)));
+show(location.hash.slice(1));
+</script>
 </body>
 </html>
