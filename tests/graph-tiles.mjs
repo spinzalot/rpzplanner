@@ -41,9 +41,9 @@ for (let n = 1; n <= 1600; n++) {
 }
 const programs = [1, 2, 3].map(p => ({ slug: `rpz-${p}`, name: `Program ${p}`, start: `2026-0${p * 2}-01`, days: ['Mon', 'Wed', 'Thu', 'Sat'],
   weeks: 9, rides: Array.from({ length: 36 }, (_, k) => ({ week: 1 + (k >> 2), day: ['Mon', 'Wed', 'Thu', 'Sat'][k % 4], id: pick(classes).id })) }));
-// A 6-week Program as run, with one class the catalog doesn't have (its slot stays empty).
+// A 6-week Program as run, with one class the catalog doesn't have (its slot stays empty) and one reused from rpz-1.
 const run6 = Array.from({ length: 24 }, (_, k) => ({ week: 1 + (k >> 2), day: ['Mon', 'Wed', 'Thu', 'Sat'][k % 4],
-  id: k === 5 ? 'f'.repeat(32) : classes.filter(c => c.seg && c.type === (k % 4 === 1 ? 'PZE' : 'PZ'))[k].id }));
+  id: k === 5 ? 'f'.repeat(32) : k === 2 ? programs[0].rides[0].id : classes.filter(c => c.seg && c.type === (k % 4 === 1 ? 'PZE' : 'PZ'))[k].id }));
 programs.push({ slug: 'rpz-4', name: 'Program 4', start: '2026-11-16', days: ['Mon', 'Wed', 'Thu', 'Sat'], weeks: 6, rides: run6 });
 const catalogText = JSON.stringify({ version: 2, snapshot: '2026-12-12 23:00:00', classes, programs });
 
@@ -186,6 +186,16 @@ try {
         'as run: 6 weeks, 23 classes in their slots, the unknown class left empty');
       await page.locator('#grid .cell:not(.empty-slot)').first().click();
       check(new RegExp(run6[0].id).test(await page.innerHTML('#detail')), 'as run: week 1 Mon is the Program\'s own class');
+      // Reuse badge: a tap shows which Program last used the class, without selecting the tile.
+      const badge = page.locator('#grid .cell[data-i="2"] .uses');
+      check(await badge.count() === 1, 'reuse badge: the class reused from rpz-1 shows a badge');
+      const before = await page.getAttribute('#grid .cell[data-i="2"]', 'aria-pressed');
+      await badge.click();
+      check(await page.isVisible('#usesPop') && /Used in 1 prior program, last rpz-1/.test(await page.textContent('#usesPop')), 'reuse badge: a tap shows "Used in 1 prior program, last rpz-1"');
+      check(await page.getAttribute('#grid .cell[data-i="2"]', 'aria-pressed') === before, 'reuse badge: the tap does not select the tile');
+      await page.screenshot({ path: join(shots, 'uses-popup-desktop.png') });
+      await page.locator('#grid .cell[data-i="3"]').click();
+      check(!(await page.isVisible('#usesPop')) && await page.getAttribute('#grid .cell[data-i="3"]', 'aria-pressed') === 'true', 'reuse badge: a tap elsewhere closes it (and selects that tile)');
       await page.click('#viewDetails');
       await page.screenshot({ path: join(shots, 'as-run-6wk-desktop.png'), fullPage: true });
       await page.click('#viewGraphs');

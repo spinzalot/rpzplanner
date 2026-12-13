@@ -624,8 +624,25 @@ function tileGraph(p, span) {
 function usesBadge(p) {
   if (!p.uses) return '';
   const t = `Used in ${p.uses} prior program${p.uses > 1 ? 's' : ''}${p.lastUsed ? `, last ${p.lastUsed}` : ''}`;
-  return `<span class="uses num" title="${esc(t)}" aria-label="${esc(t)}">${p.uses}</span>`;
+  return `<span class="uses num" title="${esc(t)}" aria-label="${esc(t)}" data-uses="${esc(t)}">${p.uses}</span>`;
 }
+// Tapping a reuse badge shows its "Used in … last rpz-NN" in a small popup by the badge (phones show no hover
+// tooltips). The tap doesn't select the tile; a tap anywhere else, scrolling or Esc closes it.
+function hideUsesPop() { $('usesPop').hidden = true; }
+document.addEventListener('click', e => {
+  const b = e.target.closest('.uses[data-uses]');
+  if (!b || moveFrom != null || !$('usesPop').hidden && $('usesPop').dataset.for === b.dataset.uses + b.getBoundingClientRect().top) { hideUsesPop(); return; }
+  e.preventDefault(); e.stopPropagation();
+  const pop = $('usesPop'), r = b.getBoundingClientRect();
+  pop.textContent = b.dataset.uses; pop.hidden = false; pop.dataset.for = b.dataset.uses + r.top;
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  const left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+  const below = r.bottom + 6 + h < window.innerHeight;
+  pop.style.left = left + 'px'; pop.style.top = (below ? r.bottom + 6 : r.top - h - 6) + 'px';
+}, true);
+window.addEventListener('scroll', hideUsesPop, true);
+window.addEventListener('resize', hideUsesPop);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') hideUsesPop(); });
 
 function reasonList(rs) {
   return `<ul class="reasons">${rs.map(r => `<li class="${r.startsWith('+') ? 'plus' : 'minus'}">${esc(r.slice(2))}</li>`).join('')}</ul>`;
