@@ -198,6 +198,9 @@
         <div class="viewbar"><div class="seg" role="group" aria-label="Ride tiles show">
           <button type="button" id="viewDetails" aria-pressed="true">Details</button>
           <button type="button" id="viewGraphs" aria-pressed="false">Graphs</button>
+        </div><div class="seg" role="group" aria-label="Graph time scale" id="scaleToggle" hidden>
+          <button type="button" id="scaleFill" aria-pressed="true" title="Each graph fills its tile">Fill</button>
+          <button type="button" id="scaleCommon" aria-pressed="false" title="One time scale: shorter rides draw shorter">To scale</button>
         </div><button type="button" class="hq" data-help="h-grid" aria-label="Help with Details and Graphs" title="Help with Details and Graphs">?</button></div>
         <div class="movebar" id="moveBar" hidden><span id="moveMsg"></span><button type="button" class="hq" data-help="h-edit" aria-label="Help with moving rides" title="Help with moving rides">?</button><button class="btn" type="button" id="moveCancel">Cancel</button></div>
         <table class="prog" id="grid"></table>

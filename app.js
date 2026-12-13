@@ -384,25 +384,37 @@ function zbar(z, big, nt = 0) {
 }
 
 // Grid tiles show Details (type, TSS, zone bar) or Graphs (a mini zone profile); remembered per browser.
+// In Graphs, each graph fills its tile (default) or all share one time scale ("To scale"); also remembered.
 let tileView = store.get('rpzd-tileView') === 'graphs' ? 'graphs' : 'details';
+let tileScale = store.get('rpzd-tileScale') === 'common' ? 'common' : 'fill';
 function renderViewToggle() {
   $('viewDetails').setAttribute('aria-pressed', tileView === 'details');
   $('viewGraphs').setAttribute('aria-pressed', tileView === 'graphs');
+  $('scaleFill').setAttribute('aria-pressed', tileScale === 'fill');
+  $('scaleCommon').setAttribute('aria-pressed', tileScale === 'common');
+  $('scaleToggle').hidden = tileView !== 'graphs';
 }
 function setTileView(v) {
   if (v === tileView) return;
   tileView = v; store.set('rpzd-tileView', v);
   renderViewToggle(); if (drafts.length) renderGrid();   // redraws from the drafts in memory: nothing fetched
 }
+function setTileScale(v) {
+  if (v === tileScale) return;
+  tileScale = v; store.set('rpzd-tileScale', v);
+  renderViewToggle(); if (drafts.length) renderGrid();
+}
 $('viewDetails').onclick = () => setTileView('details');
 $('viewGraphs').onclick = () => setTileView('graphs');
+$('scaleFill').onclick = () => setTileScale('fill');
+$('scaleCommon').onclick = () => setTileScale('common');
 renderViewToggle();
 
 function renderGrid() {
   const d = drafts[cur];
   const weeks = [...new Set(d.slots.map(x => x.week))];
   const graphs = tileView === 'graphs';
-  const span = graphs ? d.picks.reduce((m, p) => p ? Math.max(m, profileEnd(p)) : m, 60) : 0;   // the program's longest ride
+  const span = graphs && tileScale === 'common' ? d.picks.reduce((m, p) => p ? Math.max(m, profileEnd(p)) : m, 60) : 0;   // the program's longest ride
   $('grid').classList.toggle('graphs', graphs);
   const canDrag = editing && matchMedia('(pointer: fine)').matches && moveFrom == null;
   $('moveBar').hidden = moveFrom == null;
@@ -421,7 +433,7 @@ function renderGrid() {
       h += `<td draggable="${canDrag}"><button type="button" class="cell${mm.length ? ' mismatch' : ''}${mv}" data-i="${i}" aria-pressed="${sel === i}"${mm.length ? ` title="${esc(mm.join('; '))}"` : ''}>
         
         <span class="top"><span class="ins" title="${esc(p.instructor)}"><span class="full">${esc(first(p.instructor))}</span><span class="short">${esc(first(p.instructor))}</span></span><span class="badges">${p.partial ? `<span class="partial" title="Partial zone data: ${Math.round(p.noTarget / 60)} min without targets">◐</span>` : ''}${locks[slot.key] ? '<span class="lock" title="Locked">🔒</span>' : ''}${graphs ? `<span class="num glen">${p.min}m</span>` : ''}${p.wished ? '<span class="wishmark" title="On the wish list">★</span>' : ''}${usesBadge(p)}</span></span>
-        ${graphs ? tileGraph(p, span) : `<span class="meta"><span class="type t-${p.type}" title="${TYPE_LABEL[p.type]}">${SHORT[p.type]}</span><span class="num">${p.min}m</span><span class="num tss">TSS ${p.tss}</span></span>
+        ${graphs ? tileGraph(p, span || profileEnd(p)) : `<span class="meta"><span class="type t-${p.type}" title="${TYPE_LABEL[p.type]}">${SHORT[p.type]}</span><span class="num">${p.min}m</span><span class="num tss">TSS ${p.tss}</span></span>
         ${zbar(p.zoneSec, false, p.noTarget)}`}
       </button></td>`;
     });
@@ -575,9 +587,10 @@ function profileGraph(p, W) {
   g += `<line x1="${x0}" x2="${x1}" y1="${y1}" y2="${y1}" stroke="var(--line)"/></svg>`;
   return g + `<div class="small muted">Zone targets by minute, from Sourdough's data.${p.spin && p.spin.length ? ' Lighter bars are estimated spin-ups and cool-down.' : ''}</div>`;
 }
-// The grid's Graphs view: a mini profile per tile. Every tile shares one time scale (span = the program's longest
-// ride, each graph from the left edge) and the fixed Z1–Z7 height, so lengths and shapes compare at a glance.
-// The viewBox is stretched to the tile (all tiles are the same width), so seconds per pixel match across tiles.
+// The grid's Graphs view: a mini profile per tile, span = seconds across the tile. Fill: the ride's own length, so
+// every graph uses the whole tile. To scale: the program's longest ride for every tile, each graph from the left
+// edge, so a 45 draws shorter than a 90 (the viewBox is stretched to the tile and all tiles are one width).
+// The height is always Z1–Z7, so shapes compare at a glance.
 const TILE_W = 1000, TILE_H = 70;
 function tileGraph(p, span) {
   if (!p.seg) return '<span class="tgraph none">No profile</span>';

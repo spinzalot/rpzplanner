@@ -1,5 +1,5 @@
 // Browser check of the grid's Details | Graphs switch, on a MADE-UP catalog (no RPZ class data needed):
-// 9-week and 6-week programs, a ride with no zone profile ("No profile"), the shared time scale (shorter rides draw
+// 9-week and 6-week programs, Fill (default) and To scale, a ride with no zone profile ("No profile"), the shared time scale (shorter rides draw
 // narrower), the choice remembered across a reload, selecting a tile, and no extra requests when switching.
 // Usage: node tests/graph-tiles.mjs   Screenshots go to tests/screenshots/ (git-ignored).
 import { createServer } from 'node:http';
@@ -123,7 +123,15 @@ try {
     check(ts.some(t => t.light > 0), `${name}: estimated spin-ups and cool-down drawn lighter`);
     const none = ts.filter(t => t.none);
     check(none.length > 0 && none.every(t => !t.svg), `${name}: a ride with no profile shows "No profile" (${none.length})`);
-    // One time scale: drawn width / tile width ≈ ride length / longest ride, so a 45 reads shorter than a 60 or 90.
+    // Fill (default): every graph spans its whole tile, whatever its length.
+    check(await page.isVisible('#scaleToggle') && await page.getAttribute('#scaleFill', 'aria-pressed') === 'true', `${name}: Fill | To scale shown in Graphs, Fill by default`);
+    check(ts.filter(t => t.svg).every(t => t.drawn / t.width > 0.97), `${name}: Fill: every graph spans its tile`);
+    await page.screenshot({ path: join(shots, `graphs-fill-9wk-${name}.png`), fullPage: name === 'desktop' });
+    // To scale: drawn width / tile width ≈ ride length / longest ride, so a 45 reads shorter than a 60 or 90.
+    const before2 = log.length;
+    await page.click('#scaleCommon');
+    ts = await tiles(page);
+    check(log.length === before2, `${name}: switching to To scale makes no requests`);
     const g = ts.filter(t => t.svg), longest = Math.max(...ts.map(t => t.min));
     check(g.every(t => Math.abs(t.drawn / t.width - t.min / longest) < 0.04), `${name}: every graph on the same minutes-per-pixel (longest ${longest} min)`);
     const w45 = g.find(t => t.min === 45), wl = g.find(t => t.min === longest);
@@ -140,7 +148,7 @@ try {
     // Remembered across a reload; then a 6-week program.
     await page.reload();
     await page.waitForSelector('#grid svg.tgraph');
-    check(await page.getAttribute('#viewGraphs', 'aria-pressed') === 'true', `${name}: Graphs remembered after a reload`);
+    check(await page.getAttribute('#viewGraphs', 'aria-pressed') === 'true' && await page.getAttribute('#scaleCommon', 'aria-pressed') === 'true', `${name}: Graphs and To scale remembered after a reload`);
     await page.locator('#editStart').click();
     await page.waitForSelector('#w6:not([disabled])', { state: 'attached' });
     if (name === 'phone') await page.click('#openSettings');
@@ -153,11 +161,14 @@ try {
     check(ts.filter(t => t.svg).every(t => Math.abs(t.drawn / t.width - t.min / l6) < 0.04), `${name}: 6-week program: same scale rule (longest ${l6} min)`);
     await page.screenshot({ path: join(shots, `graphs-6wk-${name}.png`), fullPage: name === 'desktop' });
 
-    // Back to Details: no requests, tiles as before.
+    // Back to Fill on the 6-week program, then Details: no requests.
     const n2 = log.length;
+    await page.click('#scaleFill');
+    check((await tiles(page)).filter(t => t.svg).every(t => t.drawn / t.width > 0.97), `${name}: 6-week program: Fill spans every tile`);
     await page.click('#viewDetails');
+    check(!(await page.isVisible('#scaleToggle')), `${name}: Fill | To scale hidden in Details`);
     check(log.length === n2 && await page.locator('#grid svg.tgraph').count() === 0 && await page.locator('#grid .cell .type').count() > 0, `${name}: back to Details, nothing fetched`);
-    check(await page.evaluate(() => localStorage.getItem('rpzd-tileView')) === 'details', `${name}: choice saved in localStorage`);
+    check(await page.evaluate(() => localStorage.getItem('rpzd-tileView') + ' ' + localStorage.getItem('rpzd-tileScale')) === 'details fill', `${name}: choices saved in localStorage`);
     check(!errors.length, `${name}: no page errors ` + errors.join(' | '));
     await ctx.close();
   }
