@@ -153,7 +153,7 @@ function renderSpin() {
 function refreshZones() {
   if (!data || !drafts.length) return;
   index = prepare(structuredClone(data), effective());
-  drafts = drafts.map(d => { const nd = assemble(index, effective(), idsOf(d), Object.keys(locks), { wishes: compiled() }); nd.sharedWithA = d.sharedWithA; return nd; });
+  drafts = drafts.map(d => { const nd = assemble(index, effective(), idsOf(d), Object.keys(locks), { wishes: compiled() }); nd.sharedWithA = d.sharedWithA; nd.asRun = d.asRun; return nd; });
   renderAll();
 }
 $('spinTable').addEventListener('change', e => {
@@ -255,6 +255,7 @@ function generateNow(keepLocks = false) {
     if (drafts.length) snapshot();
     const lk = keepLocks ? locks : (locks = {}, {});
     drafts = generate(index, s, { count: 3, locks: lk, exclude: excluded, wishes: compiled(), seeds: keepLocks ? [Date.now() % 9973, 31, 47].map((x, i) => x + i * 101) : [11, 23, 37] });
+    const run = asRunDraft(s); if (run) drafts.push(run);
     cur = 0; sel = null; moveFrom = null; wishStale = false;
     $('main').classList.remove('busy'); $('genBtn').disabled = false; $('genBtn').textContent = 'Generate 3 drafts';
     closePops();
@@ -264,13 +265,32 @@ function generateNow(keepLocks = false) {
 $('genBtn').onclick = () => canEdit() && generateNow(false);
 $('regen').onclick = () => canEdit() && generateNow(true);
 
+// With Design as of a past Program: one more tab holding the classes the designers actually ran, in its slots
+// (week and day; by order within the week if the days differ), scored like a draft, so it can be compared.
+function asRunDraft(s) {
+  const real = s.asOf && data.programs.find(p => p.start === s.asOf);
+  if (!real) return null;
+  const slots = buildSlots(s);
+  const byWeek = new Map();
+  for (const r of real.rides) (byWeek.get(r.week) || byWeek.set(r.week, []).get(r.week)).push(r);
+  const ids = slots.map(slot => {
+    const wk = byWeek.get(slot.week) || [];
+    const r = wk.find(x => x.day === slot.day) || (wk.some(x => DAYS.includes(x.day)) ? null : wk[slots.filter(x => x.week === slot.week).indexOf(slot)]);
+    return r && r.id || null;
+  });
+  if (!ids.some(Boolean)) return null;
+  const d = assemble(index, s, ids, [], { wishes: compiled() });
+  d.asRun = real.slug;
+  return d;
+}
+
 // ---------------- render ----------------
 function renderAll() { renderTabs(); renderSummary(); renderGrid(); renderDetail(); renderExcluded(); renderWishes(); $('undoBtn').disabled = !history.length; }
 function renderTabs() {
   $('draftTabs').innerHTML = drafts.map((d, i) => `
     <button type="button" class="tab" aria-pressed="${i === cur}" data-i="${i}">
-      <b>Draft ${'ABC'[i]}</b><span class="num">${Math.round(d.objective)} pts</span>
-      ${i ? `<span class="small muted"> · shares ${d.sharedWithA ?? '–'} with A</span>` : ''}
+      ${d.asRun ? `<b>As run</b><span class="num">${esc(d.asRun)} · ${Math.round(d.objective)} pts</span>` : `<b>Draft ${'ABC'[i]}</b><span class="num">${Math.round(d.objective)} pts</span>
+      ${i ? `<span class="small muted"> · shares ${d.sharedWithA ?? '–'} with A</span>` : ''}`}
     </button>`).join('') + '<button type="button" class="hq" data-help="h-quick" aria-label="Help with the three drafts" title="Help with the three drafts">?</button>';
 }
 $('draftTabs').addEventListener('click', e => {
@@ -306,7 +326,7 @@ function renderSummary() {
     .map(x => `<span class="it ${Math.abs(x.got - x.t) * tm >= 90 ? 'off' : ''}" title="${esc(x.nm)}: ${Math.round((im[x.nm] || 0))} of ${tm} min"><b>${esc(first(x.nm))}</b> <span class="num">${Math.round(x.got * 100)}% / ${Math.round(x.t * 100)}%</span></span>`).join(' ');
   $('warnings').innerHTML = d.warnings.map(w => `<li>${esc(w)}</li>`).join('');
   const real = S.asOf && data.programs.find(p => p.start === S.asOf);
-  if (real) {
+  if (real && !d.asRun) {
     const ids = new Set(real.rides.map(r => r.id));
     const same = d.picks.filter(p => p && ids.has(p.id)).length;
     $('compare').textContent = `${same} of ${d.picks.length} classes match what the designers picked for ${real.slug}.`;
@@ -679,7 +699,7 @@ function rebuild(ids) {
   const d = drafts[cur];
   ids = ids || d.picks.map(p => p && p.id);
   const nd = assemble(index, effective(), ids, Object.keys(locks), { wishes: compiled() });
-  nd.sharedWithA = d.sharedWithA;
+  nd.sharedWithA = d.sharedWithA; nd.asRun = d.asRun;
   drafts[cur] = nd;
   renderAll();
 }
@@ -1006,7 +1026,7 @@ window.addEventListener('pagehide', () => { if (editing && session) auth.lockRel
 function designBody() {
   return { settings: S, insOrder, locks, excluded: [...excluded], ids: drafts[cur].picks.map(p => p && p.id) };
 }
-const defaultName = () => `${S.weeks}-wk draft ${'ABC'[cur] || ''} · ${new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+const defaultName = () => `${S.weeks}-wk ${drafts[cur]?.asRun ? `as run ${drafts[cur].asRun}` : `draft ${'ABC'[cur] || ''}`} · ${new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
 function renderSaved() {
   $('loadDesign').innerHTML = `<option value="">${designs.length ? 'Open saved…' : 'No saved designs yet'}</option>` + designs.map(x =>
     `<option value="${x.id}">${esc(x.name)} · ${esc(first(x.savedName))} ${esc(fmtWhen(x.savedAt))}</option>`).join('');
