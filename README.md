@@ -18,6 +18,7 @@ runs in the browser, because a draft takes 0.3–2 s of CPU.
 | `styles.css` | Styles (Peloton's zone colors, light and dark) |
 | `engine.js` | The drafting engine (ES module, no dependencies). Its behavior is checked by `tests/engine-regression.mjs` |
 | `app.js` | The page: settings, drafts, charts, grid, details, editing, export, saved designs |
+| `apple-touch-icon.png`, `favicon.svg` | Home-screen and tab icon: a 9-week program as zone-colored bars |
 | `auth.js` | Sign-in (Google or Discord, through rpz-worker) and the catalog's browser cache |
 | `tests/` | Engine regression test, browser smoke test, catalog download |
 | `handoff/` | The original spec (`HANDOFF.md`), single-file page and scripts, kept for reference |
