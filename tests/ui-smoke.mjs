@@ -44,7 +44,44 @@ function wishApi(store, method, url, body) {
   return list();
 }
 
-async function open(browser, { mode = 'ok', token = TOKEN, device = { viewport: { width: 1280, height: 860 } }, context, wishes = [] } = {}) {
+// Shared designs and the edit lock, as the Worker answers (one fake server per scenario; the page signs in as Jim).
+// st.lock: null or { holder, live }; st.designs: [{ id, plan, name, version, savedName, savedAt, body }].
+function newPlanState() { return { lock: null, designs: [], nextId: 1 }; }
+function planApi(st, method, url, body) {
+  const t = Date.now();
+  const view = () => st.lock && { name: st.lock.holder, mine: st.lock.holder === 'Jim', live: st.lock.live, since: t - 60000, until: t + (st.lock.live ? 240000 : -60000), now: t };
+  const plan = body?.plan || url.searchParams.get('plan');
+  const meta = ({ body: b, plan: p, ...d }) => d;
+  const list = extra => [200, { ok: true, designs: st.designs.filter(d => d.plan === plan).slice().reverse().map(meta), lock: view(), ...extra }];
+  const editor = st.lock && st.lock.holder === 'Jim' && st.lock.live;
+  const notEditing = () => [409, { ok: false, notEditing: true, lock: view(),
+    error: st.lock?.live && st.lock.holder !== 'Jim' ? `${st.lock.holder} is editing this program. You can look, but not change it.` : 'Tap Start editing first.' }];
+  if (url.pathname === '/planner/api/lock') {
+    if (body.op === 'take') { if (st.lock?.live && st.lock.holder !== 'Jim') return notEditing(); st.lock = { holder: 'Jim', live: true }; }
+    if (body.op === 'renew') { if (st.lock?.holder !== 'Jim') return notEditing(); st.lock.live = true; }
+    if (body.op === 'release' && st.lock?.holder === 'Jim') st.lock = null;
+    return [200, { ok: true, lock: view() }];
+  }
+  const id = +url.pathname.split('/')[4], d = st.designs.find(x => x.id === id && x.plan === plan);
+  if (method === 'GET' && id) return d ? list({ design: { ...meta(d), body: d.body } }) : [400, { ok: false, error: 'That design was not found: someone may have removed it.' }];
+  if (method === 'GET') return list();
+  if (!editor) return notEditing();
+  const now = new Date().toISOString();
+  if (method === 'POST') {
+    const saved = body.items.map(it => { const n = { id: st.nextId++, plan, name: it.name, version: 1, savedName: 'Jim', savedAt: now, body: it.body }; st.designs.push(n); return { id: n.id, version: 1 }; });
+    return list({ saved });
+  }
+  if (method === 'PUT') {
+    if (!d) return [400, { ok: false, error: 'That design was not found: someone may have removed it.' }];
+    if (d.version !== body.baseVersion) return [409, { ok: false, stale: true, error: `${d.savedName} saved a newer version of this design. Open it again to see it.`, current: meta(d), lock: view() }];
+    Object.assign(d, body.name ? { name: body.name } : {}, body.body ? { body: body.body } : {}, { version: d.version + 1, savedName: 'Jim', savedAt: now });
+    return list({ saved: [{ id: d.id, version: d.version }] });
+  }
+  if (method === 'DELETE' && d) st.designs.splice(st.designs.indexOf(d), 1);
+  return list();
+}
+
+async function open(browser, { mode = 'ok', token = TOKEN, device = { viewport: { width: 1280, height: 860 } }, context, wishes = [], plan = newPlanState(), before } = {}) {
   const ctx = context || await browser.newContext(device);
   const log = [], errors = [];
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|accounts\.google\.com/, r => r.abort());
@@ -65,11 +102,13 @@ async function open(browser, { mode = 'ok', token = TOKEN, device = { viewport: 
       return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'application/json', ETag: ETAG }, body: catalogText });
     }
     if (url.pathname.startsWith('/planner/api/prefs')) return json(200, wishApi(wishes, req.method(), url, body));
+    if (/^\/planner\/api\/(lock|designs)/.test(url.pathname)) { const [st, b] = planApi(plan, req.method(), url, body); return json(st, b); }
     return json(404, { ok: false, error: 'Not found' });
   });
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/ERR_FAILED|net::|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  if (before) await before(page);
   if (token) await page.addInitScript(t => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('rpzToken', t); sessionStorage.setItem('seeded', '1'); } }, token);
   await page.goto(BASE);
   return { page, ctx, log, errors };
@@ -148,7 +187,7 @@ try {
     await page.locator('.help-btn').click();
     await page.waitForSelector('#helpBody #h-start');
     const topics = await page.$$eval('#helpBody > details', ds => ds.map(d => d.id));
-    check(topics.length === 15 && (await openIds()).length === 0, `${name}: header ? opens Help with all ${topics.length} topics collapsed`);
+    check(topics.length === 16 && (await openIds()).length === 0, `${name}: header ? opens Help with all ${topics.length} topics collapsed`);
     await page.screenshot({ path: join(shots, `help-${name}.png`) });
     await page.locator('#h-grid > summary').click();
     await page.locator('#h-edit > summary').click();
@@ -191,6 +230,10 @@ try {
     await page.waitForSelector('#grid .cell', { timeout: 30000 });
     check(log.some(x => x.path === '/planner/api/prefs' && x.method === 'GET'), 'wishes: the list for the next program is loaded');
     check(await page.locator('#wishPlan').inputValue() === 'rpz-30', 'wishes: the list is for Program 30 (after rpz-29)');
+    check(!(await page.locator('#wishAddBox').isVisible()), 'wishes: read-only until Start editing (no Add wishes box)');
+    await page.locator('#editStart').click();
+    await page.waitForSelector('#wishAddBox', { state: 'visible' });
+    await page.screenshot({ path: join(shots, 'editing-phone.png') });
     await page.fill('#wishText', [
       "Must include Matt's 90 min PZE from Aug 22 in week 2",
       "I'd really like a Christine 75 PZ Max in week 5 or 6",
@@ -210,7 +253,7 @@ try {
     check(!(await page.locator('#wishSave').isDisabled()), 'wishes: answered with taps, Save is ready');
     await page.locator('#wishSave').click();
     await page.waitForSelector('#wishList li.wish');
-    const post = log.find(x => x.method === 'POST');
+    const post = log.find(x => x.method === 'POST' && x.path === '/planner/api/prefs');
     check(post && post.body.plan === 'rpz-30' && post.body.items.length === 4, 'wishes: saved in one call for rpz-30');
     check(post && post.body.items[1].target.filter?.type === 'PZMax' && post.body.items[1].target.filter.min === undefined
       && JSON.stringify(post.body.items[1].placement) === '{"weeks":[5,6]}', 'wishes: the chosen ride and weeks 5-6 are what is saved');
@@ -227,12 +270,92 @@ try {
     await page.screenshot({ path: join(shots, 'wishes-report-phone.png'), fullPage: true });
     await mustRow.locator('[data-fix=week]').click();
     await page.waitForFunction(() => document.querySelector('#wishStale') && !document.querySelector('#wishStale').hidden);
-    const put = log.find(x => x.method === 'PUT');
+    const put = log.find(x => x.method === 'PUT' && x.path.startsWith('/planner/api/prefs'));
     check(put && JSON.stringify(put.body.placement) === '{"weeks":[8]}', 'wishes: "Move to week 8" saves week 8');
     await page.locator('#wishRedraft').click();
     await page.waitForFunction(() => document.querySelector('#wishList li.wish')?.classList.contains('s-ok'), null, { timeout: 30000 });
     check(true, 'wishes: after drafting again the must-have is ✓ in week 8');
     check(!errors.length, 'wishes: no page errors ' + errors.join(' | '));
+    await ctx.close();
+  }
+
+  // 6. Shared designs and one editor at a time (desktop). Starts read-only; a browser-saved design is offered to move.
+  {
+    const plan = newPlanState();
+    const oldSaved = JSON.stringify([{ name: 'Old local draft', settings: { weeks: 9 }, insOrder: [], locks: {}, excluded: [], ids: [] }]);
+    const { page, ctx, log, errors } = await open(browser, { plan, before: p => p.clock.install() });
+    await page.evaluate(v => localStorage.setItem('rpzd-designs', v), oldSaved);
+    await page.reload();
+    await page.waitForSelector('#grid .cell', { timeout: 30000 });
+    check(await page.evaluate(() => document.body.classList.contains('readonly')), 'designs: read-only to start');
+    check(/No one else is editing/.test(await page.textContent('#editMsg')) && await visible(page, 'editStart'), 'designs: says no one is editing, offers Start editing');
+    check(!(await visible(page, 'genBtn')) && !(await visible(page, 'saveDesign')) && await page.locator('#tssEnd').isDisabled(), 'designs: Generate, Save hidden and settings disabled while read-only');
+    check(await visible(page, 'copyReddit') && await visible(page, 'loadDesign'), 'designs: copying and opening still offered read-only');
+    await page.locator('#grid .cell').first().click();
+    check(!(await page.locator('#lockBtn').isVisible()) && await page.locator('#detail svg.profile').count() > 0, 'designs: ride details show, without Lock / Move / Remove');
+    check(!(await visible(page, 'moveOld')), 'designs: the move offer waits for Start editing');
+
+    await page.locator('#editStart').click();
+    await page.waitForSelector('#editStop', { state: 'visible' });
+    check(log.some(x => x.path === '/planner/api/lock' && x.body?.op === 'take' && x.body.plan === 'rpz-30'), 'designs: Start editing takes the lock for rpz-30');
+    check(!(await page.evaluate(() => document.body.classList.contains('readonly'))) && !(await page.locator('#tssEnd').isDisabled()), 'designs: editing enables the controls');
+    check(await visible(page, 'moveOld') && /1 design is saved only in this browser/.test(await page.textContent('#moveOld')), 'designs: offers to move the browser-saved design');
+    await page.locator('#moveOldBtn').click();
+    await page.waitForFunction(() => document.getElementById('moveOld').hidden);
+    check(plan.designs.length === 1 && plan.designs[0].name === 'Old local draft', 'designs: moved to the server in one call');
+    check(await page.evaluate(() => localStorage.getItem('rpzd-designs')) === '[]', 'designs: … and no longer offered');
+
+    await page.locator('#saveDesign').click();
+    await page.waitForFunction(() => !document.getElementById('openInfo').hidden);
+    const post = log.filter(x => x.path === '/planner/api/designs' && x.method === 'POST').pop();
+    check(post && post.body.items[0].body.ids.length >= 36 && post.body.items[0].body.settings.weeks === 9, 'designs: Save sends the draft (36 rides + settings)');
+    check(/Open: 9-wk draft A/.test(await page.textContent('#openInfo')) && await visible(page, 'deleteDesign'), 'designs: the saved design is now the open one');
+    await page.locator('#saveDesign').click();
+    await page.waitForFunction(() => document.querySelector('#toast').textContent === 'Saved');
+    const put = log.filter(x => x.method === 'PUT').pop();
+    check(put && put.body.baseVersion === 1 && plan.designs[1].version === 2, 'designs: Save again saves over it with the version it was opened at');
+    check(await page.locator('#loadDesign option').count() === 3, 'designs: Open saved… lists both designs');
+
+    // Someone else saved it meanwhile: refused, offered as a new design.
+    plan.designs[1].version = 5; plan.designs[1].savedName = 'Clarisa';
+    page.once('dialog', d => { check(/Clarisa saved a newer version/.test(d.message()), 'designs: a stale save says who saved since'); d.accept(); });
+    await page.locator('#saveDesign').click();
+    await page.waitForFunction(n => document.querySelectorAll('#loadDesign option').length === n, 4);
+    check(plan.designs[2].name.endsWith('(mine)'), 'designs: … and saves yours as a new design instead');
+
+    // Idle: after 5 minutes without a tap, the page gives the lock up and goes read-only.
+    await page.clock.fastForward(6 * 60_000);
+    await page.waitForFunction(() => document.body.classList.contains('readonly'), null, { timeout: 5000 });
+    check(log.some(x => x.path === '/planner/api/lock' && x.body?.op === 'release') && plan.lock === null, 'designs: 5 idle minutes release the lock');
+    check(/away for 5 minutes/.test(await page.textContent('#toast')), 'designs: … and says why');
+
+    // Blake takes it: the page shows who, with no Start editing; once his lease lapses, Take over.
+    plan.lock = { holder: 'Blake', live: true };
+    await page.clock.fastForward(61_000);
+    await page.waitForFunction(() => /Blake is editing/.test(document.getElementById('editMsg').textContent), null, { timeout: 5000 });
+    check(!(await visible(page, 'editStart')), 'designs: "Blake is editing", no Start editing');
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.screenshot({ path: join(shots, 'designs-readonly-desktop.png') });
+    plan.lock.live = false;
+    await page.clock.fastForward(61_000);
+    await page.waitForFunction(() => document.getElementById('editStart').textContent === 'Take over' && !document.getElementById('editStart').hidden, null, { timeout: 5000 });
+    check(true, 'designs: after Blake goes quiet, Take over');
+    await page.locator('#editStart').click();
+    await page.waitForSelector('#editStop', { state: 'visible' });
+    check(plan.lock?.holder === 'Jim', 'designs: Take over makes Jim the editor');
+
+    // The Worker refuses a change (Blake took it in between): back to read-only with his name.
+    plan.lock = { holder: 'Blake', live: true };
+    await page.locator('#saveDesign').click();
+    await page.waitForFunction(() => document.body.classList.contains('readonly'), null, { timeout: 5000 });
+    check(/Blake is editing/.test(await page.textContent('#editMsg')), 'designs: a refused save switches to read-only and shows who is editing');
+
+    // A fresh visit opens the newest saved design.
+    log.length = 0;
+    await page.reload();
+    await page.waitForFunction(() => !document.getElementById('openInfo').hidden, null, { timeout: 30000 });
+    check(/Open: .*\(mine\)/.test(await page.textContent('#openInfo')) && log.some(x => /^\/planner\/api\/designs\/\d+$/.test(x.path)), 'designs: a new visit opens the newest saved design');
+    check(!errors.length, 'designs: no page errors ' + errors.join(' | '));
     await ctx.close();
   }
 } finally {

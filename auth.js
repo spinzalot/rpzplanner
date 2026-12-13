@@ -108,6 +108,7 @@ export async function catalog(token, onProgress = () => {}) {
 
 // ---------- wish list (/planner/api/prefs): shared by the designers, one list per program being designed ----------
 // Every call answers with the fresh list: [{ id, raw, priority, target, placement, addedName, addedAt, updatedName, updatedAt }].
+// Changes need the program's edit lock (below): without it the Worker answers 409 with body.notEditing and body.lock.
 async function plannerSend(method, path, token, body) {
   const res = await fetch(PLANNER_API + path, {
     method, headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -115,9 +116,31 @@ async function plannerSend(method, path, token, body) {
   });
   if (res.status === 401) saveToken(null);
   if (!res.ok) throw await failure(res);
-  return (await res.json()).prefs;
+  return res.json();
 }
-export const wishList = (token, plan) => plannerSend('GET', '/prefs?plan=' + encodeURIComponent(plan), token);
-export const wishAdd = (token, plan, items) => plannerSend('POST', '/prefs', token, { plan, items });
-export const wishChange = (token, plan, id, change) => plannerSend('PUT', '/prefs/' + id, token, { plan, ...change });
-export const wishRemove = (token, plan, id) => plannerSend('DELETE', `/prefs/${id}?plan=${encodeURIComponent(plan)}`, token);
+const prefsOf = p => p.then(j => j.prefs);
+export const wishList = (token, plan) => prefsOf(plannerSend('GET', '/prefs?plan=' + encodeURIComponent(plan), token));
+export const wishAdd = (token, plan, items) => prefsOf(plannerSend('POST', '/prefs', token, { plan, items }));
+export const wishChange = (token, plan, id, change) => prefsOf(plannerSend('PUT', '/prefs/' + id, token, { plan, ...change }));
+export const wishRemove = (token, plan, id) => prefsOf(plannerSend('DELETE', `/prefs/${id}?plan=${encodeURIComponent(plan)}`, token));
+
+// ---------- shared designs (/planner/api/designs) and the edit lock (/planner/api/lock) ----------
+// Design calls answer { designs: [{ id, name, version, createdName, createdAt, savedName, savedAt }] (newest first),
+// lock }, plus `design` (with its body) when opening one and `saved: [{ id, version }]` after a save.
+// lock: null (no one editing) or { name, mine, live, since, until, now }; live is false once the lease lapsed.
+// A save over a design names the version it was based on; someone else's newer save → 409 with body.stale.
+const q = plan => '?plan=' + encodeURIComponent(plan);
+export const designList = (token, plan) => plannerSend('GET', '/designs' + q(plan), token);
+export const designOpen = (token, plan, id) => plannerSend('GET', `/designs/${id}` + q(plan), token);
+export const designAdd = (token, plan, items) => plannerSend('POST', '/designs', token, { plan, items });
+export const designSave = (token, plan, id, baseVersion, change) => plannerSend('PUT', '/designs/' + id, token, { plan, baseVersion, ...change });
+export const designRemove = (token, plan, id) => plannerSend('DELETE', `/designs/${id}` + q(plan), token);
+// op: 'take' (start editing, or take over a lapsed lock), 'renew' (every minute while active), 'release'.
+export const lockOp = (token, plan, op) => plannerSend('POST', '/lock', token, { plan, op });
+// Leaving the page: a release that outlives it (keepalive). If the browser drops it, the lease lapses in 5 minutes.
+export function lockReleaseOnExit(token, plan) {
+  try {
+    fetch(PLANNER_API + '/lock', { method: 'POST', keepalive: true,
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ plan, op: 'release' }) }).catch(() => {});
+  } catch (e) { /* the lease lapses on its own */ }
+}

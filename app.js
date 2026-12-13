@@ -38,7 +38,11 @@ function loadData(json) {
   document.body.classList.remove('gated');
   renderSettings();
   wishCtx = makeContext(data.classes);
-  loadWishes().finally(() => generateNow());
+  applyReadOnly(); renderEditBar();
+  // The program's newest saved design if there is one (read-only until you Start editing); otherwise fresh drafts.
+  Promise.all([loadWishes(), refreshPlan()]).finally(async () => {
+    if (!(designs.length && await openSaved(designs[0].id, true))) generateNow();
+  });
 }
 
 // ---------------- sign-in and loading ----------------
@@ -94,7 +98,10 @@ async function start(token) {
   }
 }
 
-function signOut() { auth.signOut(); location.reload(); }
+async function signOut() {
+  if (editing && session) { editing = false; await Promise.race([auth.lockOp(session, wishPlan(), 'release').catch(() => {}), new Promise(r => setTimeout(r, 2000))]); }
+  auth.signOut(); location.reload();
+}
 $('signOutBtn').onclick = signOut;
 $('deniedOut').onclick = signOut;
 $('retryBtn').onclick = () => { const t = auth.loadToken(); t ? start(t) : showSignin(); };
@@ -128,6 +135,7 @@ function renderSettings() {
   $('fresh').value = S.fitVsFresh; $('gap').value = S.minProgramsBetweenUses;
   renderInstructors();
   renderSpin();
+  applyReadOnly();
 }
 function renderSpin() {
   const sp = S.spinPatterns || (S.spinPatterns = structuredClone(defaultSettings(9).spinPatterns));
@@ -253,8 +261,8 @@ function generateNow(keepLocks = false) {
     renderAll();
   }, 30);
 }
-$('genBtn').onclick = () => generateNow(false);
-$('regen').onclick = () => generateNow(true);
+$('genBtn').onclick = () => canEdit() && generateNow(false);
+$('regen').onclick = () => canEdit() && generateNow(true);
 
 // ---------------- render ----------------
 function renderAll() { renderTabs(); renderSummary(); renderGrid(); renderDetail(); renderExcluded(); renderWishes(); $('undoBtn').disabled = !history.length; }
@@ -378,7 +386,7 @@ function zbar(z, big, nt = 0) {
 function renderGrid() {
   const d = drafts[cur];
   const weeks = [...new Set(d.slots.map(x => x.week))];
-  const canDrag = matchMedia('(pointer: fine)').matches && moveFrom == null;
+  const canDrag = editing && matchMedia('(pointer: fine)').matches && moveFrom == null;
   $('moveBar').hidden = moveFrom == null;
   if (moveFrom != null) $('moveMsg').textContent = `Choose where week ${d.slots[moveFrom].week} ${d.slots[moveFrom].day}'s ride goes. The two swap places.`;
   let h = `<thead><tr><th class="wk">Week<button type="button" class="hq" data-help="h-grid" aria-label="Help with reading the grid" title="Help with reading the grid">?</button></th>${DAYS.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>`;
@@ -413,6 +421,7 @@ $('grid').addEventListener('click', e => {
 // Drag one tile onto another to swap them (mouse and trackpad).
 let dragFrom = null;
 $('grid').addEventListener('dragstart', e => {
+  if (!editing) { e.preventDefault(); return; }
   const b = e.target.closest('td')?.querySelector('.cell'); if (!b) return;
   dragFrom = +b.dataset.i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragFrom));
   b.classList.add('moving');
@@ -478,7 +487,7 @@ function startMove(i) {
 }
 function cancelMove() { moveFrom = null; renderGrid(); }
 $('moveCancel').onclick = cancelMove;
-$('undoBtn').onclick = undo;
+$('undoBtn').onclick = () => canEdit() && undo();
 
 function actToast(msg) {
   const t = $('actToast'); $('actMsg').textContent = msg; t.classList.add('show');
@@ -497,12 +506,12 @@ function renderExcluded() {
   }).join('');
 }
 $('excludedList').addEventListener('click', e => {
-  const id = e.target.dataset.restore; if (!id) return;
+  const id = e.target.dataset.restore; if (!id || !canEdit()) return;
   snapshot(); excluded.delete(id); renderAll(); toast('Restored');
 });
 
 document.addEventListener('keydown', e => {
-  if (e.target.closest('input, select, textarea, dialog')) return;
+  if (e.target.closest('input, select, textarea, dialog') || !editing) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.key === 'Escape' && moveFrom != null) { cancelMove(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel != null && drafts.length) { e.preventDefault(); removeAt(sel); }
@@ -598,13 +607,13 @@ function renderDetail() {
       </div>`).join('') || '<p class="muted small">No other eligible classes for this slot.</p>'}`;
   el.classList.add('open');
   const lb = $('lockBtn');
-  if (lb) lb.onclick = () => { snapshot(); if (locked) delete locks[slot.key]; else locks[slot.key] = p.id; rebuild(); };
-  const mb = $('moveBtn'); if (mb) mb.onclick = () => startMove(sel);
-  const rb = $('removeBtn'); if (rb) rb.onclick = () => removeAt(sel);
+  if (lb) lb.onclick = () => { if (!canEdit()) return; snapshot(); if (locked) delete locks[slot.key]; else locks[slot.key] = p.id; rebuild(); };
+  const mb = $('moveBtn'); if (mb) mb.onclick = () => canEdit() && startMove(sel);
+  const rb = $('removeBtn'); if (rb) rb.onclick = () => canEdit() && removeAt(sel);
   $('closeDetail').onclick = () => { sel = null; renderGrid(); renderDetail(); };
 }
 $('detail').addEventListener('click', e => {
-  const id = e.target.dataset.swap; if (!id) return;
+  const id = e.target.dataset.swap; if (!id || !canEdit()) return;
   const d = drafts[cur], ids = idsOf(d), old = ids[sel];
   snapshot();
   ids[sel] = id; lockSlot(d, sel, id);      // a ride you picked stays put
@@ -641,10 +650,7 @@ function compiled() {
   if (!wishes.length || !wishCtx) return null;
   return compileWishes(wishes, wishCtx);
 }
-function wishError(e) {
-  if (e.status === 401) return showSignin(e.body?.error === 'SIGNIN_EXPIRED' ? 'Your sign-in expired. Please sign in again.' : '');
-  toast(e instanceof TypeError ? 'Couldn’t reach the server. Try again.' : e.message);
-}
+const wishError = planError;   // 401 → sign in; not the editor (409) → read-only with who is; else a toast
 async function loadWishes() {
   $('wishPlan').innerHTML = planOptions().map(o => `<option value="${o.slug}"${o.slug === wishPlan() ? ' selected' : ''}>${o.name}</option>`).join('');
   try { wishes = await auth.wishList(session, wishPlan()); }
@@ -652,10 +658,17 @@ async function loadWishes() {
   $('wishLoadMsg').hidden = true;
   renderWishes();
 }
-$('wishPlan').onchange = async e => { store.set('rpzd-plan', e.target.value); await loadWishes(); wishStale = true; renderWishes(); };
+// Another program: give up editing this one, then its designs, lock and wish list.
+$('wishPlan').onchange = async e => {
+  const to = e.target.value;
+  if (editing) await stopEditing();   // releases the program picked before (wishPlan() still reads it)
+  store.set('rpzd-plan', to);
+  openD = null; designs = []; editLock = null; renderSaved(); renderEditBar();
+  await Promise.all([loadWishes(), refreshPlan()]); wishStale = true; renderWishes();
+};
 
 async function wishCall(fn, msg) {
-  if (wishBusy) return;
+  if (wishBusy || !canEdit()) return;
   wishBusy = true;
   try { wishes = await fn(); wishStale = true; renderWishes(); if (msg) toast(msg); return true; }
   catch (e) { wishError(e); return false; }
@@ -714,7 +727,7 @@ function renderWishes() {
 $('wishList').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const li = b.closest('li.wish'), id = li && +li.dataset.id, w = wishes.find(x => x.id === id);
-  if (!w) return;
+  if (!w || !canEdit()) return;
   const plan = wishPlan();
   if (b.dataset.edit) { const ed = $('wedit-' + id); ed.hidden = !ed.hidden; return; }
   if (b.dataset.fix === 'week') return wishCall(() => auth.wishChange(session, plan, id, { placement: cleanPlace({ ...w.placement, weeks: [+b.dataset.week], anyway: false }) }), `Moved to week ${b.dataset.week}`);
@@ -732,10 +745,11 @@ $('wishList').addEventListener('change', e => {
   const id = +e.target.closest('li.wish').dataset.id, w = wishes.find(x => x.id === id);
   wishCall(() => auth.wishChange(session, wishPlan(), id, { placement: cleanPlace({ ...w.placement, apart: e.target.checked }) }), 'Saved');
 });
-$('wishRedraft').onclick = () => generateNow(true);
+$('wishRedraft').onclick = () => canEdit() && generateNow(true);
 
 // ---------- typed lines → cards to confirm ----------
 $('wishRead').onclick = () => {
+  if (!canEdit()) return;
   const lines = $('wishText').value.split('\n').map(l => l.trim()).filter(Boolean);
   if (!lines.length) { toast('Type a wish first'); return; }
   if (lines.length > 20) { toast('Up to 20 wishes at a time'); return; }
@@ -817,26 +831,206 @@ $('copyReddit').onclick = () => {
   copyOut('Reddit post', md);
 };
 
-// ---------------- save / open designs ----------------
-function savedList() { try { return JSON.parse(store.get('rpzd-designs') || '[]'); } catch (e) { return []; } }
-function renderSaved() {
-  $('loadDesign').innerHTML = '<option value="">Open saved…</option>' + savedList().map((x, i) => `<option value="${i}">${esc(x.name)}</option>`).join('');
+// ---------------- shared designs and one editor at a time (Help › Sharing and editing) ----------------
+// Designs are kept per program in the Worker (/planner/api/designs), so the designers open each other's work.
+// Only one designer edits a program at a time: Start editing takes a 5-minute lease that this page renews every
+// minute while you're active; Done editing, signing out, leaving the page or 5 minutes without a tap or key give
+// it up. Everyone else gets the program read-only (look and copy) and sees who is editing. The Worker checks the
+// lease on every change, and a save over a design must name the version it was opened at.
+const IDLE_MS = 5 * 60_000, TICK_MS = 60_000;
+let editing = false, editLock = null, designs = [], openD = null, lastActive = Date.now(), lockBusy = false;
+
+const fmtWhen = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const lockKey = l => (l ? `${l.name}|${l.mine}|${l.live}` : 'none');
+function canEdit() {
+  if (editing) return true;
+  toast(editLock?.live && !editLock.mine ? `${editLock.name} is editing. You can look and copy.` : 'Tap Start editing first');
+  return false;
 }
-$('saveDesign').onclick = () => {
-  const list = savedList();
-  const name = `${S.weeks}-wk draft ${'ABC'[cur]} · ${new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
-  list.unshift({ name, settings: S, insOrder, locks, excluded: [...excluded], ids: drafts[cur].picks.map(p => p && p.id) });
-  toast(store.set('rpzd-designs', JSON.stringify(list.slice(0, 20))) ? 'Saved in this browser' : 'This browser can’t save designs');
-  renderSaved();
+// Read-only: settings controls disabled (the rest is hidden by CSS on body.readonly).
+function applyReadOnly() {
+  document.body.classList.toggle('readonly', !editing);
+  $('settings').querySelectorAll('input, select, button').forEach(x => {
+    if (x.classList.contains('hq') || x.id === 'closeSettings') return;
+    x.disabled = !editing;
+  });
+}
+function renderEditBar() {
+  const l = editLock, plan = planOptions().find(o => o.slug === wishPlan());
+  $('editBar').classList.toggle('mine', editing);
+  $('editMsg').textContent = editing ? `You’re editing ${plan?.name || ''}.`
+    : l && l.live && !l.mine ? `${l.name || 'Another designer'} is editing. You can look and copy.`
+    : l && !l.live && !l.mine ? `${l.name || 'Another designer'} was editing but has been away for a while.`
+    : 'Read-only. No one else is editing.';
+  $('editStart').hidden = editing || !!(l && l.live && !l.mine);
+  $('editStart').textContent = l && !l.live && !l.mine ? 'Take over' : 'Start editing';
+  $('editStop').hidden = !editing;
+  $('openInfo').hidden = !openD;
+  if (openD) {
+    const now = designs.find(x => x.id === openD.id), newer = now && now.version > openD.version;
+    $('openMsg').textContent = `Open: ${openD.name} · saved by ${openD.savedName || 'someone'}, ${fmtWhen(openD.savedAt)}` +
+      (newer ? ` · ${now.savedName || 'Someone'} saved a newer version` : '');
+    $('openNewer').hidden = !newer;
+  }
+  $('deleteDesign').hidden = !openD;
+  $('saveDesign').textContent = openD ? 'Save' : 'Save as a design';
+  const old = oldDesigns();
+  $('moveOld').hidden = !editing || !old.length;
+  if (old.length) $('moveOldMsg').textContent = `${old.length} design${old.length > 1 ? 's are' : ' is'} saved only in this browser.`;
+  $('moveOldBtn').textContent = `Move ${old.length > 1 ? 'them' : 'it'} to ${plan?.name || 'this program'}`;
+}
+function setEditing(on, msg) {
+  if (on === editing) { renderEditBar(); if (msg) toast(msg); return; }
+  editing = on;
+  if (!on) { moveFrom = null; pending = []; renderPending(); hideActToast(); }
+  applyReadOnly();
+  if (drafts.length) renderAll();
+  renderEditBar();
+  if (msg) toast(msg);
+}
+// A change the Worker refused because this page isn't (or is no longer) the editor, or a stale save.
+function lockLost(e) {
+  if (e.status !== 409 || !e.body?.notEditing) return false;
+  editLock = e.body.lock ?? null;
+  setEditing(false, e.message);
+  return true;
+}
+function planError(e) {
+  if (e.status === 401) { showSignin(e.body?.error === 'SIGNIN_EXPIRED' ? 'Your sign-in expired. Please sign in again.' : ''); return; }
+  if (lockLost(e)) return;
+  toast(e instanceof TypeError ? 'Couldn’t reach the server. Try again.' : e.message);
+}
+function took(res) { designs = res.designs || designs; editLock = res.lock ?? null; renderSaved(); renderEditBar(); }
+
+// The program's designs and who is editing. Called on load, every minute while read-only, and after changes.
+async function refreshPlan() {
+  const before = lockKey(editLock);
+  try { took(await auth.designList(session, wishPlan())); }
+  catch (e) { if (e.status === 401) return planError(e); return; }   // try again next minute
+  if (editing && !(editLock?.mine && editLock.live)) setEditing(false, editLock?.live ? `${editLock.name} took over editing.` : 'Editing stopped.');
+  return before !== lockKey(editLock);
+}
+
+async function lockCall(op) {
+  if (lockBusy) return null;
+  lockBusy = true;
+  try { const r = await auth.lockOp(session, wishPlan(), op); editLock = r.lock; return r; }
+  catch (e) { planError(e); return null; }
+  finally { lockBusy = false; renderEditBar(); }
+}
+$('editStart').onclick = async () => {
+  if (!await lockCall('take')) return;
+  lastActive = Date.now();
+  setEditing(true, 'You’re editing. Others see it read-only.');
+  await loadWishes();   // the newest list, now that no one else can change it
+  if (!openD && designs.length) toast('Pick a saved design under “Open saved…”, or keep this draft');
 };
-$('loadDesign').onchange = e => {
-  const x = savedList()[+e.target.value]; e.target.value = ''; if (!x || !data) return;
-  S = { ...defaultSettings(x.settings.weeks || 9), ...x.settings }; insOrder = x.insOrder; locks = x.locks || {}; excluded = new Set(x.excluded || []); history = []; moveFrom = null;
+async function stopEditing(msg) {
+  setEditing(false, msg);
+  await lockCall('release');
+}
+$('editStop').onclick = () => stopEditing('Done editing. The program is free for the others.');
+
+// Every minute: the editor renews (or gives up after 5 idle minutes); everyone else checks who is editing.
+document.addEventListener('pointerdown', () => { lastActive = Date.now(); }, true);
+document.addEventListener('keydown', () => { lastActive = Date.now(); }, true);
+async function tick() {
+  if (!session || !data || document.hidden) return;
+  if (editing) {
+    if (Date.now() - lastActive > IDLE_MS) return stopEditing('You were away for 5 minutes, so editing stopped. Tap Start editing to go on.');
+    const r = await lockCall('renew');
+    if (!r && editing) { await refreshPlan(); }
+    return;
+  }
+  if (await refreshPlan()) await loadWishes();   // someone started or stopped editing: their wish changes are in
+}
+setInterval(tick, TICK_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+window.addEventListener('pagehide', () => { if (editing && session) auth.lockReleaseOnExit(session, wishPlan()); });
+
+// ----- saving and opening -----
+function designBody() {
+  return { settings: S, insOrder, locks, excluded: [...excluded], ids: drafts[cur].picks.map(p => p && p.id) };
+}
+const defaultName = () => `${S.weeks}-wk draft ${'ABC'[cur] || ''} · ${new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+function renderSaved() {
+  $('loadDesign').innerHTML = `<option value="">${designs.length ? 'Open saved…' : 'No saved designs yet'}</option>` + designs.map(x =>
+    `<option value="${x.id}">${esc(x.name)} · ${esc(first(x.savedName))} ${esc(fmtWhen(x.savedAt))}</option>`).join('');
+}
+async function saveNew(name) {
+  if (!canEdit() || !drafts.length) return;
+  try {
+    const r = await auth.designAdd(session, wishPlan(), [{ name, body: designBody() }]);
+    took(r);
+    const d = designs.find(x => x.id === r.saved[0].id);
+    openD = d ? { ...d } : null;
+    renderEditBar();
+    toast('Saved for both designers');
+  } catch (e) { planError(e); }
+}
+$('saveAsNew').onclick = () => {
+  if (!canEdit() || !drafts.length) return;
+  const name = prompt('Name this design', openD ? openD.name + ' (copy)' : defaultName());
+  if (name && name.trim()) saveNew(name.trim().slice(0, 80));
+};
+$('saveDesign').onclick = async () => {
+  if (!canEdit() || !drafts.length) return;
+  if (!openD) return saveNew(defaultName());
+  try {
+    const r = await auth.designSave(session, wishPlan(), openD.id, openD.version, { body: designBody() });
+    took(r);
+    openD = { ...openD, ...designs.find(x => x.id === openD.id) };
+    renderEditBar();
+    toast('Saved');
+  } catch (e) {
+    if (e.status === 409 && e.body?.stale) {
+      if (confirm(`${e.message}\n\nSave what you have as a new design instead?`)) saveNew(`${openD.name} (mine)`.slice(0, 80));
+      return;
+    }
+    if (e.status === 400 && /not found/.test(e.message)) { openD = null; renderEditBar(); refreshPlan(); }
+    planError(e);
+  }
+};
+$('deleteDesign').onclick = async () => {
+  if (!canEdit() || !openD) return;
+  if (!confirm(`Delete “${openD.name}” for everyone?`)) return;
+  try { took(await auth.designRemove(session, wishPlan(), openD.id)); openD = null; renderEditBar(); toast('Deleted'); }
+  catch (e) { planError(e); }
+};
+function showDesign(x) {
+  S = { ...defaultSettings(x.body.settings.weeks || 9), ...x.body.settings }; insOrder = x.body.insOrder; locks = x.body.locks || {};
+  excluded = new Set(x.body.excluded || []); history = []; moveFrom = null;
   renderSettings();
   index = prepare(structuredClone(data), effective());
-  drafts = [assemble(index, effective(), x.ids, Object.keys(locks), { wishes: compiled() })]; cur = 0; sel = null;
-  renderAll();
-  toast('Opened ' + x.name);
+  drafts = [assemble(index, effective(), x.body.ids, Object.keys(locks), { wishes: compiled() })]; cur = 0; sel = null; wishStale = false;
+  openD = { id: x.id, version: x.version, name: x.name, savedName: x.savedName, savedAt: x.savedAt };
+  renderAll(); renderEditBar();
+}
+async function openSaved(id, quiet) {
+  try {
+    const r = await auth.designOpen(session, wishPlan(), id);
+    took(r);
+    showDesign(r.design);
+    if (!quiet) toast('Opened ' + r.design.name);
+    return true;
+  } catch (e) { planError(e); refreshPlan(); return false; }
+}
+$('openNewer').onclick = () => openD && openSaved(openD.id);
+$('loadDesign').onchange = e => { const id = +e.target.value; e.target.value = ''; if (id && data) openSaved(id); };
+
+// Designs saved in this browser before they were shared: offered once to the editor, moved in one call.
+function oldDesigns() { try { return JSON.parse(store.get('rpzd-designs') || '[]').slice(0, 20); } catch (e) { return []; } }
+$('moveOldBtn').onclick = async () => {
+  const old = oldDesigns();
+  if (!canEdit() || !old.length) return;
+  try {
+    const r = await auth.designAdd(session, wishPlan(), old.map(x => ({ name: String(x.name || 'Saved design').slice(0, 80),
+      body: { settings: x.settings, insOrder: x.insOrder || [], locks: x.locks || {}, excluded: x.excluded || [], ids: x.ids } })));
+    store.set('rpzd-designs-moved', store.get('rpzd-designs'));   // kept as a backup, no longer offered
+    store.set('rpzd-designs', '[]');
+    took(r);
+    toast(`Moved ${old.length} design${old.length > 1 ? 's' : ''}`);
+  } catch (e) { planError(e); }
 };
 
 // ---------------- help ----------------

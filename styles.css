@@ -285,3 +285,13 @@ a.back { text-decoration: none; }
 #helpView .helphead h2 { flex: 1; }
 #helpView { overflow: auto; overscroll-behavior: contain; }
 #helpBody details { scroll-margin-top: 64px; }
+/* Shared designs and one editor at a time: the bar at the top of the work area, and the read-only page
+   (body.readonly) everyone else gets while someone edits: controls that change the plan are hidden or disabled. */
+.editbar { display: grid; gap: 6px; margin-bottom: 12px; }
+.editbar .row { align-items: center; }
+.editmsg { font-weight: 600; }
+.editbar.mine { border-color: var(--accent); }
+body.readonly :is(#genBtn, #regen, #undoBtn, #saveDesign, #saveAsNew, #deleteDesign, #wishRedraft, #wishAddBox, #wishConfirm,
+  #lockBtn, #moveBtn, #removeBtn, #detail [data-swap], #excludedList [data-restore], #spinAdd, #spinTable [data-spindel],
+  #sharesRecent, #sharesFromOrder, #wishList .wfix, #wishList [data-edit], #wishList .wedit, #actToast) { display: none !important; }
+body.readonly #settings :is(input, select, .seg button) { opacity: .65; }

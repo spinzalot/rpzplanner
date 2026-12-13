@@ -144,9 +144,20 @@
     </div>
 
     <div id="work" hidden>
+      <div class="panel editbar" id="editBar">
+        <div class="row">
+          <label for="wishPlan"><b>Program</b></label> <select id="wishPlan" style="width:auto"></select>
+          <span class="editmsg" id="editMsg">Checking who is editing…</span>
+          <button type="button" class="btn primary" id="editStart" hidden>Start editing</button>
+          <button type="button" class="btn" id="editStop" hidden>Done editing</button>
+          <button type="button" class="hq" data-help="h-share" aria-label="Help with sharing and editing" title="Help with sharing and editing">?</button>
+        </div>
+        <div class="small muted" id="openInfo" hidden><span id="openMsg"></span> <button type="button" class="btn small" id="openNewer" hidden>Show it</button></div>
+        <div class="warnline" id="moveOld" hidden><span id="moveOldMsg"></span> <button type="button" class="btn small primary" id="moveOldBtn">Move them</button></div>
+      </div>
       <details class="panel wishes" id="wishPanel" open>
         <summary><h3>Wish list</h3><span class="small muted" id="wishSum"></span><button type="button" class="hq" data-help="h-wishes" aria-label="Help with the wish list" title="Help with the wish list">?</button></summary>
-        <div class="small muted"><label for="wishPlan">For</label> <select id="wishPlan" style="width:auto"></select> Both designers see this list.</div>
+        <div class="small muted">For the program picked at the top. Both designers see this list.</div>
         <p class="warnline" id="wishLoadMsg" hidden></p>
         <div class="warnline" id="wishStale" hidden>The wish list changed since this draft. <button type="button" class="btn small primary" id="wishRedraft">Draft again</button></div>
         <ol class="wish-list" id="wishList"></ol>
@@ -177,8 +188,10 @@
         <button class="btn" type="button" id="regen">Regenerate unlocked slots</button><button type="button" class="hq" data-help="h-edit" aria-label="Help with editing a draft" title="Help with editing a draft">?</button>
         <button class="btn" type="button" id="copyIds">Copy class IDs</button>
         <button class="btn" type="button" id="copyReddit">Copy Reddit post</button>
-        <button class="btn" type="button" id="saveDesign">Save in this browser</button>
-        <select id="loadDesign" style="width:auto"><option value="">Open saved…</option></select><button type="button" class="hq" data-help="h-save" aria-label="Help with copying out and saving" title="Help with copying out and saving">?</button>
+        <button class="btn" type="button" id="saveDesign">Save</button>
+        <button class="btn" type="button" id="saveAsNew">Save as new…</button>
+        <select id="loadDesign" style="width:auto"><option value="">Open saved…</option></select>
+        <button class="btn" type="button" id="deleteDesign" hidden>Delete</button><button type="button" class="hq" data-help="h-save" aria-label="Help with copying out and saving" title="Help with copying out and saving">?</button>
       </div>
     </div>
   </main>

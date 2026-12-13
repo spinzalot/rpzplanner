@@ -17,17 +17,28 @@ const ok = msg => console.log('  ok  ' + msg);
 console.log('Reading lines');
 const read = l => readLine(l, ctx);
 let r = read("Must include Denis's 60 min PZE from Nov 28");
-assert.equal(r.priority, 'must'); assert.equal(r.status, 'none');                      // data runs to Nov 17
-assert.match(r.note, /runs to Nov 17, 2026/); assert.ok(r.choices.length >= 1 && r.choices[0].c.instructor === 'Denis Morton');
-ok('must-have, a date after the data: asks, with Denis 60 PZE choices and a data note');
+// Denis has no 60 min PZE on Nov 28 (his Nov 28 class is 30 min). With data older than that day, the card also says
+// how far the data runs; with newer data (from Dec 13) it doesn't.
+const lastAired = data.classes.reduce((m, c) => (c.aired > m ? c.aired : m), '').slice(0, 10);
+assert.equal(r.priority, 'must'); assert.equal(r.status, 'none');
+if (lastAired < '2026-11-28') assert.match(r.note, /runs to/); else assert.ok(!r.note || !/runs to/.test(r.note));
+assert.ok(r.choices.length >= 1 && r.choices[0].c.instructor === 'Denis Morton');
+ok(`must-have, no such class: asks, with Denis 60 PZE choices${lastAired < '2026-11-28' ? ' and a data note' : ''} (data to ${lastAired})`);
 r = read("I'd really like a Christine 75 PZ Max somewhere in week 5 or 6");
 assert.equal(r.priority, 'strong'); assert.equal(r.status, 'none'); assert.deepEqual(r.placement, { weeks: [5, 6] });
 assert.ok(r.choices.some(c => c.target.filter && c.target.filter.type === 'PZMax' && c.target.filter.min == null));
 ok('really want, no 75-min PZ Max exists: offers "Christine PZ Max" (any length), keeps weeks 5-6');
 r = read("Nice to have: any of Matt's new 45 min PZ rides from December");
-assert.equal(r.priority, 'nice'); assert.equal(r.status, 'none');
-assert.deepEqual(r.choices[0].target.filter, { instructor: 'Matt Wilpers', min: 45, type: 'PZ' });
-ok('nice to have, December not in the data yet: offers Matt 45 PZ without the month');
+assert.equal(r.priority, 'nice');
+if (lastAired < '2026-12-01') {
+  assert.equal(r.status, 'none');
+  assert.deepEqual(r.choices[0].target.filter, { instructor: 'Matt Wilpers', min: 45, type: 'PZ' });
+  ok('nice to have, December not in the data yet: offers Matt 45 PZ without the month');
+} else {   // Matt's Dec 10 45 min PZ is in the data from Dec 13
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.target.filter, { from: '2026-12-01', to: '2026-12-31', min: 45, type: 'PZ', instructor: 'Matt Wilpers' });
+  ok('nice to have, December in the data: Matt 45 PZ from December');
+}
 r = read('Two Olivia classes if they fit, but not in the same week');
 assert.equal(r.priority, 'nice'); assert.equal(r.status, 'ok');
 assert.deepEqual(r.target, { filter: { instructor: 'Olivia Amato' }, count: 2 }); assert.deepEqual(r.placement, { apart: true });
@@ -99,7 +110,7 @@ ok('avoids kept in every draft ("nothing like that fits week 1 anyway" said for 
 // Really want / Nice to have: honoured, or explained.
 for (const k of ['christine', 'olivia']) {
   const x = byKey[saved[k].id];
-  assert.ok(x.status === 'ok' || /would cost|none of them|used in the last/.test(x.lines.join(' ')), k);
+  assert.ok(x.status === 'ok' || /would cost|left out because|none of them|used in the last/.test(x.lines.join(' ')), k);
 }
 ok('really want / nice to have: honoured or explained');
 
