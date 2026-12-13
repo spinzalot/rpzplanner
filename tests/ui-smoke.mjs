@@ -72,6 +72,7 @@ try {
     check(log.length === 0, 'signed out: no calls to the Worker');
     check(!(await visible(page, 'work')), 'signed out: no planner shown');
     check(!errors.length, 'signed out: no page errors ' + errors.join(' | '));
+    check(await page.locator('a.help-btn[href="help.html"]').isVisible(), 'signed out: Help (?) button shown');
     await page.screenshot({ path: join(shots, 'signed-out-desktop.png') });
     await ctx.close();
   }
@@ -120,6 +121,19 @@ try {
     const again = log.filter(x => x.path === '/planner/api/catalog');
     check(again.length === 1 && again[0].inm === ETAG, `${name}: repeat visit sends If-None-Match and loads from the browser cache`);
     check(!errors.length, `${name}: no page errors after reload ` + errors.join(' | '));
+
+    // Help: the ? opens help.html; every table-of-contents link lands on a topic; Back returns to the planner.
+    check(await page.locator('a.help-btn').isVisible(), `${name}: Help (?) button shown`);
+    await page.locator('a.help-btn').click();
+    await page.waitForSelector('#h-start');
+    const toc = await page.$$eval('.toc a', as => as.map(a => a.getAttribute('href')));
+    const missing = await page.evaluate(ids => ids.filter(h => !document.querySelector(h)), toc);
+    check(toc.length >= 10 && !missing.length, `${name}: help topics all present ${missing.join(' ')}`);
+    await page.screenshot({ path: join(shots, `help-${name}.png`), fullPage: name === 'desktop' });
+    await page.locator('a.back').click();
+    await page.waitForSelector('#work:not([hidden])', { timeout: 30000 });
+    check(true, `${name}: Back to the planner reloads it`);
+    check(!errors.length, `${name}: no page errors in Help ` + errors.join(' | '));
     await ctx.close();
   }
 } finally {

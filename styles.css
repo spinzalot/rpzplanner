@@ -217,3 +217,5 @@ td[draggable=true] .cell { cursor: grab; }
 /* Until the class data is loaded (signed out, not on the list, loading), only the sign-in panel shows. */
 .gated #settings, .gated #detail { visibility: hidden; }
 .gated .open-settings { display: none; }
+/* Help: a round "?" in the header, shown in every state (signed out too). */
+.help-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-weight: 700; font-size: 17px; text-decoration: none; color: var(--accent); }

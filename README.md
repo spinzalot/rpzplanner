@@ -15,6 +15,7 @@ runs in the browser, because a draft takes 0.3–2 s of CPU.
 | File | What |
 |:-|:-|
 | `index.html` | The page's markup |
+| `help.html` | Help for the designers, opened from the ? in the header |
 | `styles.css` | Styles (Peloton's zone colors, light and dark) |
 | `engine.js` | The drafting engine (ES module, no dependencies). Its behavior is checked by `tests/engine-regression.mjs` |
 | `app.js` | The page: settings, drafts, charts, grid, details, editing, export, saved designs |
