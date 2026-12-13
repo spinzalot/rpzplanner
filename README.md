@@ -19,7 +19,7 @@ runs in the browser, because a draft takes 0.3–2 s of CPU.
 | `styles.css` | Styles (Peloton's zone colors, light and dark) |
 | `engine.js` | The drafting engine (ES module, no dependencies). Its behavior is checked by `tests/engine-regression.mjs`; with a wish list it also places must-haves, scores wishes and writes the report (`wishReport`) |
 | `prefs.js` | The wish list's reader: plain-language lines → classes from the catalog, by rules (no AI); asks when unsure (ES module, no dependencies) |
-| `app.js` | The page: settings, wish list, drafts, charts, grid, details, editing, export, shared designs and the edit lock (read-only unless you're the editor) |
+| `app.js` | The page: settings, wish list, drafts (plus an As run tab when re-drafting a past Program), charts, grid (Details or Graphs tiles), details, editing, export, shared designs and the edit lock (read-only unless you're the editor) |
 | `apple-touch-icon.png`, `favicon.svg` | Home-screen and tab icon: a 9-week program as zone-colored bars |
 | `auth.js` | Sign-in (Google or Discord, through rpz-worker), the catalog's browser cache, and the wish list's calls |
 | `tests/` | Engine regression test, browser smoke test, catalog download |
