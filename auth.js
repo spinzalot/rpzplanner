@@ -105,3 +105,19 @@ export async function catalog(token, onProgress = () => {}) {
   }
   return { data, fromCache: false };
 }
+
+// ---------- wish list (/planner/api/prefs): shared by the designers, one list per program being designed ----------
+// Every call answers with the fresh list: [{ id, raw, priority, target, placement, addedName, addedAt, updatedName, updatedAt }].
+async function plannerSend(method, path, token, body) {
+  const res = await fetch(PLANNER_API + path, {
+    method, headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401) saveToken(null);
+  if (!res.ok) throw await failure(res);
+  return (await res.json()).prefs;
+}
+export const wishList = (token, plan) => plannerSend('GET', '/prefs?plan=' + encodeURIComponent(plan), token);
+export const wishAdd = (token, plan, items) => plannerSend('POST', '/prefs', token, { plan, items });
+export const wishChange = (token, plan, id, change) => plannerSend('PUT', '/prefs/' + id, token, { plan, ...change });
+export const wishRemove = (token, plan, id) => plannerSend('DELETE', `/prefs/${id}?plan=${encodeURIComponent(plan)}`, token);

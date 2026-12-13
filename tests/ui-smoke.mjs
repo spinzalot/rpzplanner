@@ -33,15 +33,28 @@ let failures = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failures++; };
 
 // A fresh browser context per scenario. mode: 'ok' | 'denied' | 'expired'. Returns the page and a request log.
-async function open(browser, { mode = 'ok', token = TOKEN, device = { viewport: { width: 1280, height: 860 } }, context } = {}) {
+// The wish list's fake store (one per scenario): GET/POST/PUT/DELETE /planner/api/prefs, as the Worker answers.
+function wishApi(store, method, url, body) {
+  const list = () => ({ ok: true, prefs: store.filter(w => w.plan === (body?.plan || url.searchParams.get('plan'))).map(({ plan, ...w }) => w) });
+  if (method === 'POST') for (const it of body.items) store.push({ id: store.length + 1, plan: body.plan, raw: it.raw, priority: it.priority, target: it.target,
+    placement: it.placement ?? null, addedName: 'Jim', addedAt: new Date().toISOString(), updatedName: null, updatedAt: null });
+  const id = +url.pathname.split('/').pop(), w = store.find(x => x.id === id);
+  if (method === 'PUT' && w) { for (const k of ['priority', 'target', 'placement']) if (k in body) w[k] = body[k]; w.updatedName = 'Jim'; w.updatedAt = new Date().toISOString(); }
+  if (method === 'DELETE' && w) store.splice(store.indexOf(w), 1);
+  return list();
+}
+
+async function open(browser, { mode = 'ok', token = TOKEN, device = { viewport: { width: 1280, height: 860 } }, context, wishes = [] } = {}) {
   const ctx = context || await browser.newContext(device);
   const log = [], errors = [];
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|accounts\.google\.com/, r => r.abort());
   await ctx.route('https://rpz-worker.spinzalot88.workers.dev/**', async route => {
     const req = route.request(), url = new URL(req.url());
     const h = await req.allHeaders();
-    log.push({ path: url.pathname, inm: h['if-none-match'] || null, auth: h['authorization'] || null });
-    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag', 'Access-Control-Allow-Headers': 'Authorization, If-None-Match' };
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    log.push({ path: url.pathname, method: req.method(), body, inm: h['if-none-match'] || null, auth: h['authorization'] || null });
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag', 'Access-Control-Allow-Headers': 'Authorization, If-None-Match, Content-Type',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE' };
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     const json = (status, body, extra = {}) => route.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json', ...extra }, body: JSON.stringify(body) });
     if (mode === 'expired') return json(401, { ok: false, error: 'SIGNIN_EXPIRED' });
@@ -51,6 +64,7 @@ async function open(browser, { mode = 'ok', token = TOKEN, device = { viewport: 
       if (h['if-none-match'] === ETAG) return route.fulfill({ status: 304, headers: { ...cors, ETag: ETAG } });
       return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'application/json', ETag: ETAG }, body: catalogText });
     }
+    if (url.pathname.startsWith('/planner/api/prefs')) return json(200, wishApi(wishes, req.method(), url, body));
     return json(404, { ok: false, error: 'Not found' });
   });
   const page = await ctx.newPage();
@@ -134,7 +148,7 @@ try {
     await page.locator('.help-btn').click();
     await page.waitForSelector('#helpBody #h-start');
     const topics = await page.$$eval('#helpBody > details', ds => ds.map(d => d.id));
-    check(topics.length === 14 && (await openIds()).length === 0, `${name}: header ? opens Help with all ${topics.length} topics collapsed`);
+    check(topics.length === 15 && (await openIds()).length === 0, `${name}: header ? opens Help with all ${topics.length} topics collapsed`);
     await page.screenshot({ path: join(shots, `help-${name}.png`) });
     await page.locator('#h-grid > summary').click();
     await page.locator('#h-edit > summary').click();
@@ -167,6 +181,58 @@ try {
     // help.html opened on its own: #h-… opens that topic.
     await page.goto(BASE + 'help.html#h-save');
     check(JSON.stringify(await page.$$eval('details[open]', ds => ds.map(d => d.id))) === '["h-save"]', `${name}: help.html#h-save opens on its own with that topic`);
+    await ctx.close();
+  }
+
+  // 5. Wish list on a phone: type lines, answer what the reader asks, save, draft, read the report, tap a fix.
+  {
+    const store = [];
+    const { page, ctx, log, errors } = await open(browser, { device: devices['iPhone 13'], wishes: store });
+    await page.waitForSelector('#grid .cell', { timeout: 30000 });
+    check(log.some(x => x.path === '/planner/api/prefs' && x.method === 'GET'), 'wishes: the list for the next program is loaded');
+    check(await page.locator('#wishPlan').inputValue() === 'rpz-30', 'wishes: the list is for Program 30 (after rpz-29)');
+    await page.fill('#wishText', [
+      "Must include Matt's 90 min PZE from Aug 22 in week 2",
+      "I'd really like a Christine 75 PZ Max in week 5 or 6",
+      'Charlotte 60 PZE Sep 18',
+      'Avoid anything over 75 minutes in week 1',
+    ].join('\n'));
+    await page.locator('#wishRead').click();
+    const cards = page.locator('#wishConfirm .wcard');
+    check(await cards.count() === 4, 'wishes: one card per line');
+    check(await page.locator('#wishSave').isDisabled(), 'wishes: Save waits until every question is answered');
+    check(/No class matches Christine D'Ercole 75-min PZ Max/.test(await cards.nth(1).textContent()), 'wishes: no 75-min PZ Max: the card asks instead of guessing');
+    check(/Matt Wilpers/.test(await cards.nth(0).textContent()) && /TSS 85/.test(await cards.nth(0).textContent()), 'wishes: a matched class shows instructor and TSS');
+    check(/How much does this matter/.test(await cards.nth(2).textContent()), 'wishes: no priority word: the card asks how much it matters');
+    await page.screenshot({ path: join(shots, 'wishes-confirm-phone.png'), fullPage: true });
+    await cards.nth(1).locator('[data-choice]').first().click();                      // Christine PZ Max, any length
+    await cards.nth(2).locator('[data-prio="nice"]').click();
+    check(!(await page.locator('#wishSave').isDisabled()), 'wishes: answered with taps, Save is ready');
+    await page.locator('#wishSave').click();
+    await page.waitForSelector('#wishList li.wish');
+    const post = log.find(x => x.method === 'POST');
+    check(post && post.body.plan === 'rpz-30' && post.body.items.length === 4, 'wishes: saved in one call for rpz-30');
+    check(post && post.body.items[1].target.filter?.type === 'PZMax' && post.body.items[1].target.filter.min === undefined
+      && JSON.stringify(post.body.items[1].placement) === '{"weeks":[5,6]}', 'wishes: the chosen ride and weeks 5-6 are what is saved');
+    check(post && post.body.items[2].priority === 'nice', 'wishes: the tapped priority is saved');
+    check(await page.locator('#wishStale').isVisible(), 'wishes: "Draft again" offered after a change');
+    await page.locator('#wishRedraft').click();
+    await page.waitForFunction(() => document.querySelectorAll('#wishList .wmark').length === 4, null, { timeout: 30000 });
+    const mustRow = page.locator('#wishList li.wish').first();
+    check(/no 90-min ride in week 2/.test(await mustRow.textContent()), 'wishes: the must-have that can’t fit week 2 says why');
+    check(await mustRow.locator('[data-fix=week][data-week="8"]').count() === 1, 'wishes: … and offers "Move to week 8"');
+    check(/Kept out/.test(await page.locator('#wishList li.wish').nth(3).textContent()), 'wishes: the avoid is reported kept');
+    check(/honoured/.test(await page.textContent('#wishSum')), 'wishes: the summary counts what was honoured');
+    check(await page.locator('#grid .wishmark').count() >= 1, 'wishes: wished rides carry a ★ in the grid');
+    await page.screenshot({ path: join(shots, 'wishes-report-phone.png'), fullPage: true });
+    await mustRow.locator('[data-fix=week]').click();
+    await page.waitForFunction(() => document.querySelector('#wishStale') && !document.querySelector('#wishStale').hidden);
+    const put = log.find(x => x.method === 'PUT');
+    check(put && JSON.stringify(put.body.placement) === '{"weeks":[8]}', 'wishes: "Move to week 8" saves week 8');
+    await page.locator('#wishRedraft').click();
+    await page.waitForFunction(() => document.querySelector('#wishList li.wish')?.classList.contains('s-ok'), null, { timeout: 30000 });
+    check(true, 'wishes: after drafting again the must-have is ✓ in week 8');
+    check(!errors.length, 'wishes: no page errors ' + errors.join(' | '));
     await ctx.close();
   }
 } finally {

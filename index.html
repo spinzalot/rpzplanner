@@ -144,6 +144,19 @@
     </div>
 
     <div id="work" hidden>
+      <details class="panel wishes" id="wishPanel" open>
+        <summary><h3>Wish list</h3><span class="small muted" id="wishSum"></span><button type="button" class="hq" data-help="h-wishes" aria-label="Help with the wish list" title="Help with the wish list">?</button></summary>
+        <div class="small muted"><label for="wishPlan">For</label> <select id="wishPlan" style="width:auto"></select> Both designers see this list.</div>
+        <p class="warnline" id="wishLoadMsg" hidden></p>
+        <div class="warnline" id="wishStale" hidden>The wish list changed since this draft. <button type="button" class="btn small primary" id="wishRedraft">Draft again</button></div>
+        <ol class="wish-list" id="wishList"></ol>
+        <div id="wishAddBox" class="wish-add">
+          <label for="wishText" class="small"><b>Add wishes</b>, one per line, in your own words</label>
+          <textarea id="wishText" rows="3" placeholder="Must include Denis's 60 min PZE from Nov 28&#10;Two Olivia classes if they fit, but not in the same week&#10;Avoid anything over 75 minutes in week 1"></textarea>
+          <button type="button" class="btn primary" id="wishRead">Read my wishes</button>
+        </div>
+        <div id="wishConfirm"></div>
+      </details>
       <div class="drafts" id="draftTabs"></div>
       <div class="panel summary" style="margin-top:12px">
         <h3>Weekly TSS: target vs draft<button type="button" class="hq" data-help="h-charts" aria-label="Help with the charts" title="Help with the charts">?</button></h3>

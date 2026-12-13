@@ -1,5 +1,6 @@
-import { prepare, defaultSettings, generate, alternatives, assemble, buildSlots, creditInstructors } from './engine.js';
+import { prepare, defaultSettings, generate, alternatives, assemble, buildSlots, creditInstructors, wishReport } from './engine.js';
 import * as auth from './auth.js';
+import { makeContext, readLine, matchTarget, compileWishes, describeFilter, describePlacement, fmtDate, PRIORITY } from './prefs.js';
 
 
 // ---------------- page state ----------------
@@ -16,6 +17,7 @@ const store = {
 let data = null, index = null, S = defaultSettings(9), insOrder = Object.keys(S.instructorShares);
 let drafts = [], cur = 0, locks = {}, sel = null;
 let excluded = new Set(), moveFrom = null, history = [];
+let session = null;                               // the sign-in token, for the wish list's calls
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const first = n => (n || '').split(' ')[0];
@@ -35,7 +37,8 @@ function loadData(json) {
   $('emptyState').hidden = true; $('work').hidden = false;
   document.body.classList.remove('gated');
   renderSettings();
-  generateNow();
+  wishCtx = makeContext(data.classes);
+  loadWishes().finally(() => generateNow());
 }
 
 // ---------------- sign-in and loading ----------------
@@ -70,6 +73,7 @@ async function signedIn(sessionPromise) {
 }
 
 async function start(token) {
+  session = token;
   gate('loading', 'Checking your sign-in…');
   $('signOutBtn').hidden = false;
   try {
@@ -141,7 +145,7 @@ function renderSpin() {
 function refreshZones() {
   if (!data || !drafts.length) return;
   index = prepare(structuredClone(data), effective());
-  drafts = drafts.map(d => { const nd = assemble(index, effective(), idsOf(d), Object.keys(locks)); nd.sharedWithA = d.sharedWithA; return nd; });
+  drafts = drafts.map(d => { const nd = assemble(index, effective(), idsOf(d), Object.keys(locks), { wishes: compiled() }); nd.sharedWithA = d.sharedWithA; return nd; });
   renderAll();
 }
 $('spinTable').addEventListener('change', e => {
@@ -242,8 +246,8 @@ function generateNow(keepLocks = false) {
     index = prepare(structuredClone(data), s);
     if (drafts.length) snapshot();
     const lk = keepLocks ? locks : (locks = {}, {});
-    drafts = generate(index, s, { count: 3, locks: lk, exclude: excluded, seeds: keepLocks ? [Date.now() % 9973, 31, 47].map((x, i) => x + i * 101) : [11, 23, 37] });
-    cur = 0; sel = null; moveFrom = null;
+    drafts = generate(index, s, { count: 3, locks: lk, exclude: excluded, wishes: compiled(), seeds: keepLocks ? [Date.now() % 9973, 31, 47].map((x, i) => x + i * 101) : [11, 23, 37] });
+    cur = 0; sel = null; moveFrom = null; wishStale = false;
     $('main').classList.remove('busy'); $('genBtn').disabled = false; $('genBtn').textContent = 'Generate 3 drafts';
     $('settings').classList.remove('open');
     renderAll();
@@ -253,7 +257,7 @@ $('genBtn').onclick = () => generateNow(false);
 $('regen').onclick = () => generateNow(true);
 
 // ---------------- render ----------------
-function renderAll() { renderTabs(); renderSummary(); renderGrid(); renderDetail(); renderExcluded(); $('undoBtn').disabled = !history.length; }
+function renderAll() { renderTabs(); renderSummary(); renderGrid(); renderDetail(); renderExcluded(); renderWishes(); $('undoBtn').disabled = !history.length; }
 function renderTabs() {
   $('draftTabs').innerHTML = drafts.map((d, i) => `
     <button type="button" class="tab" aria-pressed="${i === cur}" data-i="${i}">
@@ -390,7 +394,7 @@ function renderGrid() {
       const mm = mismatch(p, slot);
       h += `<td draggable="${canDrag}"><button type="button" class="cell${mm.length ? ' mismatch' : ''}${mv}" data-i="${i}" aria-pressed="${sel === i}"${mm.length ? ` title="${esc(mm.join('; '))}"` : ''}>
         
-        <span class="top"><span class="ins" title="${esc(p.instructor)}"><span class="full">${esc(first(p.instructor))}</span><span class="short">${esc(first(p.instructor))}</span></span><span class="badges">${p.partial ? `<span class="partial" title="Partial zone data: ${Math.round(p.noTarget / 60)} min without targets">◐</span>` : ''}${locks[slot.key] ? '<span class="lock" title="Locked">🔒</span>' : ''}${usesBadge(p)}</span></span>
+        <span class="top"><span class="ins" title="${esc(p.instructor)}"><span class="full">${esc(first(p.instructor))}</span><span class="short">${esc(first(p.instructor))}</span></span><span class="badges">${p.partial ? `<span class="partial" title="Partial zone data: ${Math.round(p.noTarget / 60)} min without targets">◐</span>` : ''}${locks[slot.key] ? '<span class="lock" title="Locked">🔒</span>' : ''}${p.wished ? '<span class="wishmark" title="On the wish list">★</span>' : ''}${usesBadge(p)}</span></span>
         <span class="meta"><span class="type t-${p.type}" title="${TYPE_LABEL[p.type]}">${SHORT[p.type]}</span><span class="num">${p.min}m</span><span class="num tss">TSS ${p.tss}</span></span>
         ${zbar(p.zoneSec, false, p.noTarget)}
       </button></td>`;
@@ -549,7 +553,7 @@ function renderDetail() {
   const d = drafts[cur];
   if (sel == null || !d) { el.classList.remove('open'); el.innerHTML = '<p class="muted small">Select a ride in the grid to see its score, reasons and alternatives.<button type="button" class="hq" data-help="h-detail" aria-label="Help" title="Help">?</button></p>'; return; }
   const slot = d.slots[sel], p = d.picks[sel], locked = !!locks[slot.key];
-  const alts = alternatives(index, effective(), d, slot.key, 10, excluded);
+  const alts = alternatives(index, effective(), d, slot.key, 10, excluded, { wishes: compiled() });
   const mm = p ? mismatch(p, slot) : [];
   const panelW = el.clientWidth || Math.min(window.innerWidth, 700);
   const graphWidth = Math.max(260, Math.round(panelW - 30));
@@ -611,10 +615,183 @@ $('detail').addEventListener('click', e => {
 function rebuild(ids) {
   const d = drafts[cur];
   ids = ids || d.picks.map(p => p && p.id);
-  const nd = assemble(index, effective(), ids, Object.keys(locks));
+  const nd = assemble(index, effective(), ids, Object.keys(locks), { wishes: compiled() });
   nd.sharedWithA = d.sharedWithA;
   drafts[cur] = nd;
   renderAll();
+}
+
+// ---------------- wish list (prefs.js reads lines, engine.js drafts with them; Help › Wish list) ----------------
+// One list per program being designed, shared by the designers (rpz-worker /planner/api/prefs). Typed lines are
+// read into cards to confirm; saved wishes show what the current draft did with each (✓ / ~ / ✗) and one-tap fixes.
+let wishCtx = null, wishes = [], pending = [], wishStale = false, wishBusy = false;
+const PRIO_ORDER = ['must', 'strong', 'nice', 'avoid'];
+const shortDate = t => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
+
+function planOptions() {
+  const nums = (data?.programs || []).map(p => +(/^rpz-(\d+)$/.exec(p.slug) || [])[1]).filter(Boolean);
+  const next = (nums.length ? Math.max(...nums) : 29) + 1;
+  return [next, next + 1].map(n => ({ slug: `rpz-${n}`, name: `Program ${n}` }));
+}
+function wishPlan() {
+  const opts = planOptions(), saved = store.get('rpzd-plan');
+  return opts.some(o => o.slug === saved) ? saved : opts[0].slug;
+}
+function compiled() {
+  if (!wishes.length || !wishCtx) return null;
+  return compileWishes(wishes, wishCtx);
+}
+function wishError(e) {
+  if (e.status === 401) return showSignin(e.body?.error === 'SIGNIN_EXPIRED' ? 'Your sign-in expired. Please sign in again.' : '');
+  toast(e instanceof TypeError ? 'Couldn’t reach the server. Try again.' : e.message);
+}
+async function loadWishes() {
+  $('wishPlan').innerHTML = planOptions().map(o => `<option value="${o.slug}"${o.slug === wishPlan() ? ' selected' : ''}>${o.name}</option>`).join('');
+  try { wishes = await auth.wishList(session, wishPlan()); }
+  catch (e) { wishes = []; $('wishLoadMsg').hidden = false; $('wishLoadMsg').textContent = 'Couldn’t load the wish list: ' + e.message; return; }
+  $('wishLoadMsg').hidden = true;
+  renderWishes();
+}
+$('wishPlan').onchange = async e => { store.set('rpzd-plan', e.target.value); await loadWishes(); wishStale = true; renderWishes(); };
+
+async function wishCall(fn, msg) {
+  if (wishBusy) return;
+  wishBusy = true;
+  try { wishes = await fn(); wishStale = true; renderWishes(); if (msg) toast(msg); return true; }
+  catch (e) { wishError(e); return false; }
+  finally { wishBusy = false; }
+}
+
+// What a target stands for, in words, with the matched classes (title, instructor, date, length, TSS).
+function targetHtml(target, count) {
+  const m = matchTarget(target, { ...wishCtx, weeks: S.weeks });
+  const row = c => `<li><b>${esc(c.title)}</b><span class="small muted"> · ${esc(c.instructor)} · ${esc(fmtDate(c.aired))} · ${c.min} min · TSS ${c.tss ?? '—'}</span></li>`;
+  if (target.ids) return `<ul class="wclasses">${m.map(row).join('') || '<li class="small muted">Not in the class data.</li>'}</ul>`;
+  const what = `Any ${esc(describeFilter(target.filter))}${(count || 1) > 1 ? ` · ${count} of them` : ''}`;
+  return `<div class="small">${what} <span class="muted">(${m.length} class${m.length === 1 ? '' : 'es'} match)</span></div>` +
+    (m.length ? `<ul class="wclasses">${m.slice(0, 3).map(row).join('')}${m.length > 3 ? `<li class="small muted">…and ${m.length - 3} more</li>` : ''}</ul>` : '');
+}
+const prioChips = (cur, attr) => `<div class="chips" role="group" aria-label="How much it matters">${PRIO_ORDER.map(p =>
+  `<button type="button" class="chip p-${p}" ${attr}="${p}" aria-pressed="${cur === p}">${PRIORITY[p]}</button>`).join('')}</div>`;
+const weekChips = (weeks, attr) => `<div class="chips weeks" role="group" aria-label="Which weeks"><button type="button" class="chip" ${attr}="0" aria-pressed="${!weeks || !weeks.length}">Any week</button>${
+  Array.from({ length: S.weeks }, (_, i) => `<button type="button" class="chip" ${attr}="${i + 1}" aria-pressed="${!!weeks && weeks.includes(i + 1)}">${i + 1}</button>`).join('')}</div>`;
+const toggleWeek = (weeks, w) => (w === 0 ? [] : (weeks || []).includes(w) ? weeks.filter(x => x !== w) : [...(weeks || []), w].sort((a, b) => a - b));
+const cleanPlace = p => { const o = {}; for (const [k, v] of Object.entries(p || {})) if (Array.isArray(v) ? v.length : v) o[k] = v; return Object.keys(o).length ? o : null; };
+
+// ---------- saved wishes, with the current draft's report ----------
+function renderWishes() {
+  if (!$('wishList')) return;
+  const d = drafts[cur];
+  const rep = d && wishes.length && index ? wishReport(index, d, effective(), compiled(), { locks, exclude: excluded, snapshot: data.snapshot }) : [];
+  const by = Object.fromEntries(rep.map(r => [r.key, r]));
+  const done = rep.filter(r => r.status === 'ok').length;
+  $('wishSum').textContent = wishes.length ? (rep.length && !wishStale ? `${done} of ${wishes.length} honoured` : `${wishes.length} wish${wishes.length > 1 ? 'es' : ''}`) : 'none yet';
+  $('wishStale').hidden = !wishStale || !wishes.length && !drafts.length;
+  $('wishList').innerHTML = wishes.map(w => {
+    const r = !wishStale && by[w.id], mark = r ? { ok: '✓', part: '~', no: '✗' }[r.status] : '';
+    const place = describePlacement(w.placement);
+    const who = `Added by ${esc(w.addedName || 'someone')}, ${shortDate(w.addedAt)}${w.updatedAt ? ` · changed by ${esc(w.updatedName || 'someone')}, ${shortDate(w.updatedAt)}` : ''}`;
+    const fixes = r ? r.fixes.map(f => f.kind === 'week' ? `<button type="button" class="btn small" data-fix="week" data-week="${f.week}" data-id="${w.id}">Move to week ${f.week}</button>`
+      : f.kind === 'anyway' ? `<button type="button" class="btn small" data-fix="anyway" data-id="${w.id}">Put it in ${esc(place.split(' · ')[0] || 'its week')} anyway</button>`
+      : w.priority === 'must' ? `<button type="button" class="btn small" data-fix="strong" data-id="${w.id}">Make it Really want</button>` : '').join('') : '';
+    return `<li class="wish ${r ? 's-' + r.status : ''}" data-id="${w.id}">
+      <div class="wtop"><span class="prio p-${w.priority}">${PRIORITY[w.priority]}</span>${mark ? `<span class="wmark" aria-label="${{ '✓': 'honoured', '~': 'partly honoured', '✗': 'not honoured' }[mark]}">${mark}</span>` : ''}<span class="wraw">${esc(w.raw)}</span></div>
+      ${targetHtml(w.target, w.target.count)}
+      ${place ? `<div class="small">Where: ${esc(place)}</div>` : ''}
+      ${r ? `<ul class="wlines">${r.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
+      ${fixes ? `<div class="row wfix">${fixes}</div>` : ''}
+      <div class="row small muted wmeta"><span>${who}</span><button type="button" class="btn small" data-edit="${w.id}">Change</button></div>
+      <div class="wedit" id="wedit-${w.id}" hidden>
+        ${prioChips(w.priority, 'data-eprio')}
+        ${weekChips(w.placement?.weeks, 'data-eweek')}
+        ${(w.target.count || 1) > 1 ? `<label class="small"><input type="checkbox" data-eapart${w.placement?.apart ? ' checked' : ''}> Not in the same week</label>` : ''}
+        <div class="row"><button type="button" class="btn small" data-remove="${w.id}">Remove this wish</button><span class="small muted">To change the ride, remove it and type it again.</span></div>
+      </div>
+    </li>`;
+  }).join('');
+}
+
+$('wishList').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const li = b.closest('li.wish'), id = li && +li.dataset.id, w = wishes.find(x => x.id === id);
+  if (!w) return;
+  const plan = wishPlan();
+  if (b.dataset.edit) { const ed = $('wedit-' + id); ed.hidden = !ed.hidden; return; }
+  if (b.dataset.fix === 'week') return wishCall(() => auth.wishChange(session, plan, id, { placement: cleanPlace({ ...w.placement, weeks: [+b.dataset.week], anyway: false }) }), `Moved to week ${b.dataset.week}`);
+  if (b.dataset.fix === 'anyway') return wishCall(() => auth.wishChange(session, plan, id, { placement: cleanPlace({ ...w.placement, anyway: true }) }), 'It will go in anyway');
+  if (b.dataset.fix === 'strong') return wishCall(() => auth.wishChange(session, plan, id, { priority: 'strong' }), 'Now Really want');
+  if (b.dataset.eprio) return wishCall(() => auth.wishChange(session, plan, id, { priority: b.dataset.eprio }), 'Saved');
+  if (b.dataset.eweek) return wishCall(() => auth.wishChange(session, plan, id, { placement: cleanPlace({ ...w.placement, weeks: toggleWeek(w.placement?.weeks, +b.dataset.eweek) }) }), 'Saved');
+  if (b.dataset.remove) {
+    if (!confirm(`Remove this wish for everyone?\n\n${w.raw}`)) return;
+    return wishCall(() => auth.wishRemove(session, plan, id), 'Removed');
+  }
+});
+$('wishList').addEventListener('change', e => {
+  if (!e.target.matches('[data-eapart]')) return;
+  const id = +e.target.closest('li.wish').dataset.id, w = wishes.find(x => x.id === id);
+  wishCall(() => auth.wishChange(session, wishPlan(), id, { placement: cleanPlace({ ...w.placement, apart: e.target.checked }) }), 'Saved');
+});
+$('wishRedraft').onclick = () => generateNow(true);
+
+// ---------- typed lines → cards to confirm ----------
+$('wishRead').onclick = () => {
+  const lines = $('wishText').value.split('\n').map(l => l.trim()).filter(Boolean);
+  if (!lines.length) { toast('Type a wish first'); return; }
+  if (lines.length > 20) { toast('Up to 20 wishes at a time'); return; }
+  const ctx = { ...wishCtx, weeks: S.weeks };
+  pending = lines.map(l => readLine(l, ctx));
+  renderPending();
+};
+const ready = c => c.priority && c.target && c.status !== 'unread';
+function renderPending() {
+  const el = $('wishConfirm');
+  if (!pending.length) { el.innerHTML = ''; $('wishAddBox').hidden = false; return; }
+  $('wishAddBox').hidden = true;
+  const n = pending.filter(ready).length, all = n === pending.length;
+  el.innerHTML = `<p class="small">Here’s how I read ${pending.length > 1 ? 'each line' : 'it'}. Fix anything with a tap, then save.</p>` + pending.map((c, i) => `
+    <div class="wcard${ready(c) ? '' : ' ask'}" data-i="${i}">
+      <div class="wraw">“${esc(c.raw)}”</div>
+      ${c.question && !c.target ? `<div class="warnline">${esc(c.question)}</div>` : ''}
+      ${c.status === 'unread' ? `<div class="row"><input type="text" class="wfixtext" value="${esc(c.raw)}" aria-label="Change this wish"><button type="button" class="btn small" data-reread="${i}">Read again</button></div>` : ''}
+      ${c.target ? targetHtml(c.target, c.target.count) : ''}
+      ${!c.target && c.choices.length ? `<div class="wchoices">${c.choices.map((x, k) => `<button type="button" class="btn small" data-choice="${k}">${esc(x.label)}</button>`).join('')}</div>` : ''}
+      ${c.target && c.choices.length ? `<button type="button" class="btn small linkish" data-rechoose="${i}">Choose a different ride</button>` : ''}
+      ${c.note ? `<div class="small muted">${esc(c.note)}</div>` : ''}
+      ${c.status !== 'unread' ? `${c.priority ? '' : '<div class="small"><b>How much does this matter?</b></div>'}${prioChips(c.priority, 'data-prio')}${weekChips(c.placement?.weeks, 'data-week')}` : ''}
+      ${c.target && (c.target.count || 1) > 1 ? `<label class="small"><input type="checkbox" data-apart${c.placement?.apart ? ' checked' : ''}> Not in the same week</label>` : ''}
+      <button type="button" class="btn small" data-drop="${i}">Leave this one out</button>
+    </div>`).join('') + `
+    <div class="row wsave"><button type="button" class="btn primary" id="wishSave"${all ? '' : ' disabled'}>Save ${pending.length} wish${pending.length > 1 ? 'es' : ''}</button>
+      <button type="button" class="btn" id="wishCancel">Cancel</button>
+      ${all ? '' : `<span class="small muted">Answer the ${pending.length - n === 1 ? 'question' : `${pending.length - n} questions`} above first.</span>`}</div>`;
+  $('wishSave').onclick = saveWishes;
+  $('wishCancel').onclick = () => { pending = []; renderPending(); };
+}
+$('wishConfirm').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const card = b.closest('.wcard'), c = card && pending[+card.dataset.i];
+  if (b.dataset.drop) { pending.splice(+b.dataset.drop, 1); if (!pending.length) $('wishText').value = ''; return renderPending(); }
+  if (!c) return;
+  if (b.dataset.prio) c.priority = b.dataset.prio;
+  else if (b.dataset.week) c.placement = cleanPlace({ ...c.placement, weeks: toggleWeek(c.placement?.weeks, +b.dataset.week) });
+  else if (b.dataset.choice) { c.target = c.choices[+b.dataset.choice].target; c.status = 'ok'; }
+  else if (b.dataset.rechoose) { c.target = null; }
+  else if (b.dataset.reread) {
+    const t = card.querySelector('.wfixtext').value.trim();
+    if (t) pending[+card.dataset.i] = readLine(t, { ...wishCtx, weeks: S.weeks });
+  }
+  renderPending();
+});
+$('wishConfirm').addEventListener('change', e => {
+  if (!e.target.matches('[data-apart]')) return;
+  const c = pending[+e.target.closest('.wcard').dataset.i];
+  c.placement = cleanPlace({ ...c.placement, apart: e.target.checked });
+});
+async function saveWishes() {
+  const items = pending.map(c => ({ raw: c.raw, priority: c.priority, target: c.target, placement: c.placement }));
+  const ok = await wishCall(() => auth.wishAdd(session, wishPlan(), items), `Saved ${items.length} wish${items.length > 1 ? 'es' : ''}`);
+  if (ok) { pending = []; $('wishText').value = ''; renderPending(); $('wishPanel').open = true; }
 }
 
 // ---------------- export ----------------
@@ -657,7 +834,7 @@ $('loadDesign').onchange = e => {
   S = { ...defaultSettings(x.settings.weeks || 9), ...x.settings }; insOrder = x.insOrder; locks = x.locks || {}; excluded = new Set(x.excluded || []); history = []; moveFrom = null;
   renderSettings();
   index = prepare(structuredClone(data), effective());
-  drafts = [assemble(index, effective(), x.ids, Object.keys(locks))]; cur = 0; sel = null;
+  drafts = [assemble(index, effective(), x.ids, Object.keys(locks), { wishes: compiled() })]; cur = 0; sel = null;
   renderAll();
   toast('Opened ' + x.name);
 };

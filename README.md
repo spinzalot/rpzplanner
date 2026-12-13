@@ -17,10 +17,11 @@ runs in the browser, because a draft takes 0.3–2 s of CPU.
 | `index.html` | The page's markup |
 | `help.html` | Help text: collapsible topics (ids `h-…`) shown in the planner's Help screen by the ? buttons; also opens on its own |
 | `styles.css` | Styles (Peloton's zone colors, light and dark) |
-| `engine.js` | The drafting engine (ES module, no dependencies). Its behavior is checked by `tests/engine-regression.mjs` |
-| `app.js` | The page: settings, drafts, charts, grid, details, editing, export, saved designs |
+| `engine.js` | The drafting engine (ES module, no dependencies). Its behavior is checked by `tests/engine-regression.mjs`; with a wish list it also places must-haves, scores wishes and writes the report (`wishReport`) |
+| `prefs.js` | The wish list's reader: plain-language lines → classes from the catalog, by rules (no AI); asks when unsure (ES module, no dependencies) |
+| `app.js` | The page: settings, wish list, drafts, charts, grid, details, editing, export, saved designs |
 | `apple-touch-icon.png`, `favicon.svg` | Home-screen and tab icon: a 9-week program as zone-colored bars |
-| `auth.js` | Sign-in (Google or Discord, through rpz-worker) and the catalog's browser cache |
+| `auth.js` | Sign-in (Google or Discord, through rpz-worker), the catalog's browser cache, and the wish list's calls |
 | `tests/` | Engine regression test, browser smoke test, catalog download |
 | `handoff/` | The original spec (`HANDOFF.md`), single-file page and scripts, kept for reference |
 
@@ -50,7 +51,8 @@ In PowerShell, set the token first with `$env:RPZ_TOKEN="rpz1.…"`.
 
 ```
 node tests/engine-regression.mjs .local/catalog.json rpz-28   # re-drafts rpz-28 as of its start date, compares
-node tests/ui-smoke.mjs .local/catalog.json                    # Playwright, fake API: sign-in states, cache, desktop + phone
+node tests/ui-smoke.mjs .local/catalog.json                    # Playwright, fake API: sign-in states, cache, desktop + phone, wish list
+node tests/wish-list.mjs .local/catalog.json                   # wish list with real classes: reader, must-haves, avoids, report
 ```
 
 `ui-smoke.mjs` needs Playwright (`npm i --no-save playwright` and `npx playwright install chromium`). It saves

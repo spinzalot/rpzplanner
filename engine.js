@@ -46,6 +46,11 @@ export function defaultSettings(weeks = 9) {
     fitVsFresh: 0.5,            // 0 = only goal fit matters, 1 = freshness weighs as much as fit
     weights: { length: 1, tss: 3, type: 1.5, newness: 1, fresh: 1 },
     penalties: { balance: 6, backToBack: 8, weekTss: 0.05, mix: 60, overlap: 25, perWeekInstructor: 40 },
+    // Wish list (prefs.js): points a "Really want" / "Nice to have" ride adds when picked where asked; what a
+    // missing must-have filter costs; how far a must-have's TSS may sit from its slot's target (share of it).
+    // Compare: a week 20 TSS off target costs 20, breaking a PZ Max/Pro Cyclist limit 60, a 3rd ride from one
+    // instructor in a week 40. So a Nice can't bend the ramp, and a Really want can't break a rule.
+    wishes: { strong: 25, nice: 8, mustMissing: 200, tssRoom: 0.2 },
     asOf: null,                 // ISO date: ignore classes aired and programs started on/after it (for testing)
     iterations: 20000,
   };
@@ -213,7 +218,7 @@ function candidatesFor(index, slots, s) {
 
 // ---------- program objective ----------
 
-function evaluate(picks, slots, s, avoid) {
+function evaluate(picks, slots, s, avoid, W = null) {
   // picks: array aligned with slots, each { c, p, score } or null
   let total = 0;
   const pen = { balance: 0, backToBack: 0, weekTss: 0, mix: 0, overlap: 0, perWeekInstructor: 0 };
@@ -251,7 +256,9 @@ function evaluate(picks, slots, s, avoid) {
   if (pzmax > s.limits.maxPZMax) pen.mix += pzmax - s.limits.maxPZMax;
   let objective = total;
   for (const k of Object.keys(pen)) objective -= s.penalties[k] * pen[k];
-  return { objective, total, pen, insCount, insMin, totalMin, weekTss };
+  const wish = wishScore(picks, slots, W);
+  objective += wish.bonus - wish.pen;
+  return { objective, total, pen, insCount, insMin, totalMin, weekTss, wish };
 }
 
 // ---------- search ----------
@@ -273,7 +280,10 @@ export function draft(index, settings, opts = {}) {
   const s = settings, seed = opts.seed ?? 1, locks = opts.locks || {}, avoid = (opts.avoid || []).map(d => new Set(d.picks.map(p => p && p.id)));
   const rand = rng(seed);
   const slots = buildSlots(s);
-  let cands = opts._cands || candidatesFor(index, slots, s);
+  const W = opts._wish !== undefined ? opts._wish : wishContext(index, s, opts.wishes);
+  let cands = opts._cands || applyWishes(candidatesFor(index, slots, s), slots, W);
+  // Must-have rides become locked slots (where the ramp and class-type rules allow); the designer's locks win.
+  const allLocks = { ...(opts._mustLocks || placeMusts(index, slots, s, W, locks, opts.exclude).locks), ...locks };
   // Classes the designer removed never come back in this design.
   if (opts.exclude && opts.exclude.size) cands = new Map([...cands].map(([k, l]) => [k, l.filter(x => !opts.exclude.has(x.c.id))]));
   const warnings = [];
@@ -282,7 +292,7 @@ export function draft(index, settings, opts = {}) {
 
   // Locked slots first.
   slots.forEach((slot, i) => {
-    const id = locks[slot.key];
+    const id = allLocks[slot.key];
     if (!id) return;
     const c = index.byId.get(id);
     const p = (c && slotParts(c, slot, { ...s, minProgramsBetweenUses: 0 })) || { length: 0, tss: 0, type: 0, newness: 0, fresh: 0 };
@@ -299,7 +309,7 @@ export function draft(index, settings, opts = {}) {
     for (const k of list) {
       if (used.has(k.c.id)) continue;
       picks[i] = k;
-      const v = evaluate(picks, slots, s, avoid).objective + rand() * 6;
+      const v = evaluate(picks, slots, s, avoid, W).objective + rand() * 6;
       if (v > bestVal) { bestVal = v; best = k; }
     }
     picks[i] = best;
@@ -309,7 +319,7 @@ export function draft(index, settings, opts = {}) {
 
   // Simulated annealing over unlocked slots.
   const free = slots.map((x, i) => i).filter(i => !picks[i]?.locked && picks[i]);
-  let cur = evaluate(picks, slots, s, avoid).objective;
+  let cur = evaluate(picks, slots, s, avoid, W).objective;
   const iters = s.iterations;
   for (let it = 0; it < iters && free.length; it++) {
     const temp = 20 * (1 - it / iters) + 0.05;
@@ -320,7 +330,7 @@ export function draft(index, settings, opts = {}) {
       if (!k || used.has(k.c.id)) continue;
       const old = picks[i];
       picks[i] = k;
-      const v = evaluate(picks, slots, s, avoid).objective;
+      const v = evaluate(picks, slots, s, avoid, W).objective;
       if (v >= cur || rand() < Math.exp((v - cur) / temp)) { cur = v; used.delete(old.c.id); used.add(k.c.id); }
       else picks[i] = old;
     } else {
@@ -328,20 +338,20 @@ export function draft(index, settings, opts = {}) {
       if (i === j) continue;
       const a = picks[i], b = picks[j];
       const pa = slotParts(b.c, slots[i], s), pb = slotParts(a.c, slots[j], s);
-      if (!pa || !pb) continue;
+      if (!pa || !pb || banned(W, slots[i], b.c) || banned(W, slots[j], a.c)) continue;
       picks[i] = { c: b.c, p: pa, score: slotScore(pa, s) };
       picks[j] = { c: a.c, p: pb, score: slotScore(pb, s) };
-      const v = evaluate(picks, slots, s, avoid).objective;
+      const v = evaluate(picks, slots, s, avoid, W).objective;
       if (v >= cur || rand() < Math.exp((v - cur) / temp)) cur = v;
       else { picks[i] = a; picks[j] = b; }
     }
   }
 
-  return finish(picks, slots, s, avoid, seed, warnings);
+  return finish(picks, slots, s, avoid, seed, warnings, W);
 }
 
 // Rebuild a draft from chosen class IDs (after a manual swap or lock change).
-export function assemble(index, settings, ids, lockedKeys = []) {
+export function assemble(index, settings, ids, lockedKeys = [], opts = {}) {
   const s = settings, slots = buildSlots(s), warnings = [];
   const picks = slots.map((slot, i) => {
     const c = ids[i] && index.byId.get(ids[i]);
@@ -351,24 +361,25 @@ export function assemble(index, settings, ids, lockedKeys = []) {
       { length: 0, tss: 0, type: 0, newness: 0, fresh: 0 };
     return { c, p, score: slotScore(p, s), locked: lockedKeys.includes(slot.key) };
   });
-  return finish(picks, slots, s, [], null, warnings);
+  return finish(picks, slots, s, [], null, warnings, wishContext(index, s, opts.wishes));
 }
 
-function finish(picks, slots, s, avoid, seed, warnings) {
-  const ev = evaluate(picks, slots, s, avoid);
+function finish(picks, slots, s, avoid, seed, warnings, W = null) {
+  const ev = evaluate(picks, slots, s, avoid, W);
   for (const [name, share] of Object.entries(s.instructorShares)) {
     const got = (ev.insMin[name] || 0) / ev.totalMin;
     if (Math.abs(got - share) * ev.totalMin >= 90) warnings.push(`${name}: ${pct(got)} of minutes vs a target of ${pct(share)}`);
   }
   return {
     seed, slots,
-    picks: picks.map((k, i) => k && describePick(k, slots[i], ev, s)),
+    picks: picks.map((k, i) => k && { ...describePick(k, slots[i], ev, s), wished: wishedAt(W, slots[i], k.c) }),
     weekTss: slots.filter(x => x.day === s.days[0]).map(x => ({ week: x.week, target: Math.round(x.weekTarget), actual: ev.weekTss[x.week] || 0 })),
     instructors: ev.insCount,
     instructorMinutes: ev.insMin,
     totalMinutes: ev.totalMin,
     objective: Math.round(ev.objective * 10) / 10,
     penalties: ev.pen,
+    wish: ev.wish,
     warnings,
   };
 }
@@ -402,24 +413,25 @@ function reasons(c, slot, p, ev, s) {
 
 // ---------- alternatives for one slot ----------
 
-export function alternatives(index, settings, d, slotKey, n = 10, exclude = new Set()) {
+export function alternatives(index, settings, d, slotKey, n = 10, exclude = new Set(), opts = {}) {
   const s = settings, slots = d.slots, i = slots.findIndex(x => x.key === slotKey);
+  const W = wishContext(index, s, opts.wishes);
   const slot = slots[i];
   const picks = d.picks.map((p, j) => {
     if (!p) return null;
     const c = index.byId.get(p.id);
     return { c, p: p.parts, score: p.score };
   });
-  const base = evaluate(picks, slots, s, []).objective;
+  const base = evaluate(picks, slots, s, [], W).objective;
   const usedIds = new Set([...d.picks.map(p => p && p.id), ...exclude]);
   const out = [];
   for (const c of index.classes) {
-    if (usedIds.has(c.id)) continue;
+    if (usedIds.has(c.id) || banned(W, slot, c)) continue;
     const p = slotParts(c, slot, s);
     if (!p) continue;
     const old = picks[i];
     picks[i] = { c, p, score: slotScore(p, s) };
-    const ev = evaluate(picks, slots, s, []);
+    const ev = evaluate(picks, slots, s, [], W);
     out.push({ id: c.id, title: c.title, instructor: c.instructor, type: c.type, tss: c.tss, aired: c.aired, uses: c._uses || 0,
       score: Math.round(picks[i].score), delta: Math.round((ev.objective - base) * 10) / 10,
       reasons: reasons(c, slot, p, ev, s) });
@@ -441,10 +453,12 @@ export function alternatives(index, settings, d, slotKey, n = 10, exclude = new 
 export function generate(index, settings, opts = {}) {
   const count = opts.count ?? 3, seeds = opts.seeds || [11, 23, 37];
   const slots = buildSlots(settings);
-  const _cands = candidatesFor(index, slots, settings);
+  const _wish = wishContext(index, settings, opts.wishes);
+  const _cands = applyWishes(candidatesFor(index, slots, settings), slots, _wish);
+  const _mustLocks = placeMusts(index, slots, settings, _wish, opts.locks || {}, opts.exclude).locks;
   const drafts = [];
   for (let k = 0; k < count; k++) {
-    const d = draft(index, settings, { seed: seeds[k], locks: opts.locks, exclude: opts.exclude, avoid: drafts, _cands });
+    const d = draft(index, settings, { seed: seeds[k], locks: opts.locks, exclude: opts.exclude, avoid: drafts, _cands, _wish, _mustLocks });
     if (drafts.length) {
       const a = new Set(drafts[0].picks.map(p => p && p.id));
       d.sharedWithA = d.picks.filter(p => p && a.has(p.id)).length;
@@ -452,6 +466,315 @@ export function generate(index, settings, opts = {}) {
     drafts.push(d);
   }
   return drafts;
+}
+
+// ---------- wish list (prefs.js reads the lines; FEATURES 13a) ----------
+// A wish: { key, raw, priority: must|strong|nice|avoid, ids (Set, one class or a few) or null, test(c), count,
+// weeks (Set) or null, days (Set) or null, apart, anyway }. With no wishes every function here is a no-op, so
+// drafts come out exactly as before.
+
+const WISH_DEFAULT = { strong: 25, nice: 8, mustMissing: 200, tssRoom: 0.2 };
+const DAY_FULL = { Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
+const TYPE_WORD = { PZE: 'PZE', PZ: 'PZ', PZMax: 'PZ Max', PZR: 'Recovery', ProC: 'Pro Cyclist', FTP: 'FTP', Other: 'Other' };
+const inPlace = (w, slot) => (!w.weeks || w.weeks.has(slot.week)) && (!w.days || w.days.has(slot.day));
+
+/** Which wishes each class matches, worked out once per draft (the scorer looks it up per pick). */
+export function wishContext(index, s, wishes) {
+  if (!wishes || !wishes.length) return null;
+  const hits = new Map();
+  for (const c of index.byId.values()) wishes.forEach((w, k) => {
+    if (!w.test(c)) return;
+    let a = hits.get(c.id); if (!a) hits.set(c.id, a = []);
+    a.push(k);
+  });
+  return { wishes, hits, weights: { ...WISH_DEFAULT, ...(s.wishes || {}) } };
+}
+
+/** An Avoid keeps the class out of the slots it names (every slot when it names none). */
+function banned(W, slot, c) {
+  const ks = W && W.hits.get(c.id);
+  return !!ks && ks.some(k => W.wishes[k].priority === 'avoid' && inPlace(W.wishes[k], slot));
+}
+
+/** The wishes a ride answers in this slot (for the grid's ★). */
+function wishedAt(W, slot, c) {
+  const ks = W && W.hits.get(c.id);
+  if (!ks) return null;
+  const got = ks.filter(k => W.wishes[k].priority !== 'avoid' && inPlace(W.wishes[k], slot)).map(k => W.wishes[k].key);
+  return got.length ? got : null;
+}
+
+/** Avoided classes leave each slot's list; wished ones (up to 15) go to its front, so the search tries them. */
+function applyWishes(cands, slots, W) {
+  if (!W) return cands;
+  const out = new Map();
+  for (const slot of slots) {
+    const list = cands.get(slot.key).filter(x => !banned(W, slot, x.c));
+    const want = list.filter(x => wishedAt(W, slot, x.c)).slice(0, 15);
+    const ws = new Set(want);
+    out.set(slot.key, want.length ? [...want, ...list.filter(x => !ws.has(x))] : list);
+  }
+  return out;
+}
+
+/** Bonus for wished rides picked where asked (up to each wish's count), penalties for missing must-have filters
+ *  and for "not in the same week" broken. */
+function wishScore(picks, slots, W) {
+  if (!W) return { bonus: 0, pen: 0 };
+  const got = new Array(W.wishes.length).fill(0), byWeek = W.wishes.map(() => ({}));
+  picks.forEach((k, i) => {
+    const ks = k && W.hits.get(k.c.id);
+    if (!ks) return;
+    for (const j of ks) {
+      const w = W.wishes[j];
+      if (w.priority === 'avoid' || !inPlace(w, slots[i])) continue;
+      got[j]++;
+      if (w.apart) byWeek[j][slots[i].week] = (byWeek[j][slots[i].week] || 0) + 1;
+    }
+  });
+  const g = W.weights;
+  let bonus = 0, pen = 0;
+  W.wishes.forEach((w, j) => {
+    if (w.priority === 'avoid') return;
+    const ok = Math.min(got[j], w.count), unit = w.priority === 'nice' ? g.nice : g.strong;
+    if (w.priority === 'strong' || w.priority === 'nice') bonus += unit * ok;
+    else if (!w.ids) pen += g.mustMissing * (w.count - ok);       // a must-have filter: the drafter picks which
+    if (w.apart) for (const v of Object.values(byWeek[j])) if (v > 1) pen += unit * (v - 1);
+  });
+  return { bonus, pen };
+}
+
+/** The slots a must-have class may take: same length, in its weeks/days, a class type the slot plans, and a TSS
+ *  within tssRoom of the slot's target. "Anyway" keeps only length and weeks. */
+function mustSlots(c, w, slots, W, ignorePlace = false) {
+  const room = W.weights.tssRoom;
+  return slots.filter(slot => slot.min === c.min && (ignorePlace || inPlace(w, slot)) &&
+    (w.anyway || (slot.types[c.type] && Math.abs(c.tss - slot.tssTarget) <= room * slot.tssTarget)));
+}
+
+function weekCounts(slots, locks, index) {
+  const n = {};
+  for (const slot of slots) { const id = locks[slot.key], c = id && index.byId.get(id); if (c) countIn(n, slot.week, c); }
+  return n;
+}
+function countIn(n, week, c) {
+  const x = n[week] || (n[week] = { PZMax: 0, ProC: 0, ins: {} });
+  if (c.type === 'PZMax' || c.type === 'ProC') x[c.type]++;
+  x.ins[c.instructor] = (x.ins[c.instructor] || 0) + 1;
+}
+function breaksLimits(n, week, c, s) {
+  const x = n[week]; if (!x) return false;
+  const L = s.limits;
+  return (c.type === 'PZMax' && x.PZMax >= L.maxPZMaxPerWeek) || (c.type === 'ProC' && x.ProC >= L.maxProCPerWeek) ||
+    (x.ins[c.instructor] || 0) >= L.maxPerInstructorPerWeek;
+}
+
+/** Must-have classes → locked slots, the hardest to place first. One that fits nowhere is left out here and
+ *  explained by wishReport (never dropped silently). */
+export function placeMusts(index, slots, s, W, locks = {}, exclude = new Set()) {
+  const out = {};
+  if (!W) return { locks: out };
+  const taken = new Set(Object.keys(locks)), lockedIds = new Set(Object.values(locks));
+  const items = [];
+  for (const w of W.wishes) {
+    if (w.priority !== 'must' || !w.ids) continue;
+    for (const id of w.ids) {
+      const c = index.byId.get(id);
+      if (!c || c.purged || c.tss == null || lockedIds.has(id) || (exclude && exclude.has(id))) continue;
+      items.push({ w, c, fits: mustSlots(c, w, slots, W) });
+    }
+  }
+  items.sort((a, b) => a.fits.length - b.fits.length);
+  const counts = weekCounts(slots, locks, index);
+  for (const it of items) {
+    let best = null, bestD = Infinity;
+    for (const slot of it.fits) {
+      if (taken.has(slot.key) || (!it.w.anyway && breaksLimits(counts, slot.week, it.c, s))) continue;
+      const d = Math.abs(it.c.tss - slot.tssTarget);
+      if (d < bestD) { bestD = d; best = slot; }
+    }
+    if (best) { out[best.key] = it.c.id; taken.add(best.key); countIn(counts, best.week, it.c); }
+  }
+  return { locks: out };
+}
+
+// ---------- the report after drafting ----------
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const niceDate = d => (d ? `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}, ${d.slice(0, 4)}` : 'no date');
+const label = c => `${(c.instructor || '').split(' ')[0]}'s ${c.min} min ${TYPE_WORD[c.type] || c.type} (${niceDate(c.aired)})`;
+const slotWords = x => `week ${x.week}'s ${x.min}-min ${DAY_FULL[x.day]} ride`;
+const whereWords = x => `week ${x.week}, ${DAY_FULL[x.day]}`;
+function weeksWords(w) {
+  const b = [];
+  if (w.weeks) { const a = [...w.weeks].sort((x, y) => x - y); b.push(a.length === 1 ? `week ${a[0]}` : `weeks ${a.slice(0, -1).join(', ')} or ${a[a.length - 1]}`); }
+  if (w.days) b.push([...w.days].map(d => DAY_FULL[d] + 's').join(' or '));
+  return b.length ? b.join(' on ') : 'this plan';
+}
+function roleWords(x) {
+  if (x.role === 'endurance') return `week ${x.week} is an endurance week (PZE only)`;
+  if (x.role === 'long' && x.min > 60) return 'long Saturdays are PZE only';
+  return `that ride takes ${Object.keys(x.types).map(t => TYPE_WORD[t]).join(' or ')}`;
+}
+/** "45 min on Monday, Wednesday and Thursday; 60 min on Saturday; 75 min on Saturday in week 7" */
+function lengthsWords(slots) {
+  const weeks = new Set(slots.map(x => x.week)).size, by = new Map();
+  for (const x of slots) { const m = by.get(x.min) || by.set(x.min, new Map()).get(x.min); (m.get(x.day) || m.set(x.day, []).get(x.day)).push(x.week); }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([min, days]) => {
+    const all = [...new Set(slots.map(x => x.week))], list = a => a.length > 1 ? `weeks ${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : `week ${a[0]}`;
+    const parts = [...days.entries()].map(([d, ws]) => ws.length >= weeks ? DAY_FULL[d]
+      : ws.length > weeks / 2 ? `${DAY_FULL[d]} except ${list(all.filter(x => !ws.includes(x)))}` : `${DAY_FULL[d]} in ${list(ws)}`);
+    return `${min} min on ${parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0]}`;
+  }).join('; ');
+}
+
+function diagnoseMust(index, slots, s, W, w, id, c, opts) {
+  if (!c) return { why: `it isn't in the class data${opts.snapshot ? ` (data from ${opts.snapshot.slice(0, 10)})` : ''}.` };
+  if (opts.exclude && opts.exclude.has(id)) return { why: 'you removed it from this design (Settings › Removed from this design).' };
+  if (c.purged) return { why: 'it is no longer on Peloton.' };
+  if (c.tss == null) return { why: "it has no TSS in Sourdough's data, so the planner can't place it." };
+  const designer = new Set(Object.keys(opts.locks || {}));
+  const sameLen = slots.filter(x => x.min === c.min);
+  if (!sameLen.length) return { why: `there's no ${c.min}-min ride in this plan (${lengthsWords(slots)}).` };
+  const here = sameLen.filter(x => inPlace(w, x));
+  let why;
+  if (!here.length) why = `there's no ${c.min}-min ride in ${weeksWords(w)} (${lengthsWords(slots)}).`;
+  else {
+    const typeOk = here.filter(x => x.types[c.type]);
+    if (!typeOk.length) why = `${TYPE_WORD[c.type]} isn't planned for ${slotWords(here[0])}: ${roleWords(here[0])}.`;
+    else {
+      const room = W.weights.tssRoom, tssOk = typeOk.filter(x => Math.abs(c.tss - x.tssTarget) <= room * x.tssTarget);
+      if (!tssOk.length) {
+        const x = typeOk.reduce((a, b) => (Math.abs(c.tss - b.tssTarget) < Math.abs(c.tss - a.tssTarget) ? b : a));
+        why = `its TSS (${c.tss}) is too ${c.tss > x.tssTarget ? 'high' : 'low'} for ${slotWords(x)} (target ${Math.round(x.tssTarget)}).`;
+      } else why = `${slotWords(tssOk[0])} is taken by a locked ride or another must-have, or it would break a weekly limit (PZ Max, Pro Cyclist, or 2 rides per instructor).`;
+    }
+  }
+  // The nearest week that works, by the same rules (same days if asked, else any day).
+  const free = mustSlots(c, { ...w, weeks: null }, slots, W).filter(x => !designer.has(x.key) && !(w.weeks && w.weeks.has(x.week)));
+  let week = null;
+  if (free.length) {
+    const asked = w.weeks ? [...w.weeks] : [];
+    const dist = x => (asked.length ? Math.min(...asked.map(a => Math.abs(a - x.week))) : 0);
+    week = free.reduce((a, b) => (dist(b) < dist(a) || (dist(b) === dist(a) && b.week < a.week) ? b : a)).week;
+  }
+  return { why, week, anyway: here.some(x => !designer.has(x.key)) };
+}
+
+/** Why a "Really want" / "Nice to have" / must-have filter got fewer rides than asked. */
+function whyShort(index, d, s, W, w, j, picks, opts) {
+  const pool = index.classes.filter(c => (W.hits.get(c.id) || []).includes(j));
+  if (!pool.length) {
+    const any = [...index.byId.values()].some(c => (W.hits.get(c.id) || []).includes(j));
+    return any ? "the classes it matches have no TSS in Sourdough's data or are no longer on Peloton."
+      : `no class in the class data matches it${opts.snapshot ? ` (data from ${opts.snapshot.slice(0, 10)})` : ''}.`;
+  }
+  const slots = d.slots, here = slots.map((x, i) => i).filter(i => inPlace(w, slots[i]));
+  const usedIds = new Set(picks.filter(Boolean).map(k => k.c.id));
+  const pairs = [];
+  for (const i of here) for (const c of pool) {
+    if (usedIds.has(c.id) || banned(W, slots[i], c) || (opts.exclude && opts.exclude.has(c.id)) || (opts.locks || {})[slots[i].key]) continue;
+    const p = slotParts(c, slots[i], s);
+    if (p) pairs.push({ i, c, p });
+  }
+  if (!pairs.length) {
+    const lens = [...new Set(here.map(i => slots[i].min))];
+    const lenOk = pool.filter(c => lens.includes(c.min));
+    if (!lenOk.length) return `none of them is ${lens.join(' or ')} min, the length${lens.length > 1 ? 's' : ''} planned in ${weeksWords(w)}.`;
+    const typeOk = lenOk.filter(c => here.some(i => slots[i].min === c.min && slots[i].types[c.type]));
+    if (!typeOk.length) return `none of them is a class type planned in ${weeksWords(w)} at that length.`;
+    if (typeOk.some(c => here.some(i => slotParts(c, slots[i], { ...s, minProgramsBetweenUses: 0, _allowPartial: true }) && c._since != null && c._since < s.minProgramsBetweenUses)))
+      return `the ones that fit were used in the last ${s.minProgramsBetweenUses} programs.`;
+    return 'the ones that fit have partial zone data, or the slots they fit are locked or already hold a wished ride.';
+  }
+  // Eligible but not picked: what the best one would cost the plan, and the biggest reason.
+  const base = evaluate(picks, slots, s, []);
+  let best = null;
+  for (const x of pairs) {
+    const was = picks[x.i];
+    picks[x.i] = { c: x.c, p: x.p, score: slotScore(x.p, s) };
+    const ev = evaluate(picks, slots, s, []);
+    picks[x.i] = was;
+    if (!best || ev.objective > best.ev.objective) best = { ...x, ev };
+  }
+  const slot = slots[best.i];
+  let worst = null, worstV = 0;
+  for (const k of Object.keys(base.pen)) { const v = s.penalties[k] * (best.ev.pen[k] - base.pen[k]); if (v > worstV) { worstV = v; worst = k; } }
+  const was = picks[best.i], wk = slot.week;
+  const reason = {
+    weekTss: `it would put week ${wk} at ${Math.round(best.ev.weekTss[wk])} TSS (target ${Math.round(slot.weekTarget)})`,
+    balance: `it would push ${(best.c.instructor || '').split(' ')[0]} past their share of minutes`,
+    backToBack: `it would put two ${(best.c.instructor || '').split(' ')[0]} rides in a row`,
+    mix: 'it would break the PZ Max or Pro Cyclist limit',
+    perWeekInstructor: `it would make 3 ${(best.c.instructor || '').split(' ')[0]} rides in week ${wk}`,
+    overlap: 'it would make this draft repeat another draft',
+  }[worst] || `it fits that slot less well (TSS ${best.c.tss} vs target ${Math.round(slot.tssTarget)}) than ${was ? label(was.c) : 'the ride there'}`;
+  return `the best fit, ${label(best.c)} in ${whereWords(slot)}, was left out because ${reason}.`;
+}
+
+/**
+ * After drafting: one entry per wish, in order. { key, status: 'ok' | 'part' | 'no', lines: [plain sentences],
+ * fixes: [{ kind: 'week', week } | { kind: 'anyway' } | { kind: 'strong' }] }. opts: { locks (the designer's),
+ * exclude, snapshot }.
+ */
+export function wishReport(index, d, s, wishes, opts = {}) {
+  const W = wishContext(index, s, wishes);
+  if (!W) return [];
+  const slots = d.slots;
+  const picks = d.picks.map(p => p && { c: index.byId.get(p.id), p: p.parts, score: p.score });
+  return W.wishes.map((w, j) => {
+    const at = [];
+    picks.forEach((k, i) => { if (k && (W.hits.get(k.c.id) || []).includes(j)) at.push({ i, c: k.c, ok: inPlace(w, slots[i]) }); });
+    const lines = [], fixes = [];
+    let status = 'ok';
+
+    if (w.priority === 'avoid') {
+      const bad = at.filter(x => x.ok);
+      if (bad.length) {
+        status = 'no';
+        for (const x of bad) lines.push(`${whereWords(slots[x.i])} has ${label(x.c)}${(opts.locks || {})[slots[x.i].key] ? ': you locked it there' : ''}.`);
+      } else {
+        const could = index.classes.some(c => (W.hits.get(c.id) || []).includes(j) && slots.some(x => inPlace(w, x) && slotParts(c, x, s)));
+        lines.push(could ? 'Kept out.' : `Kept out. Nothing like that fits ${weeksWords(w)} anyway.`);
+      }
+    } else if (w.priority === 'must' && w.ids) {
+      for (const id of w.ids) {
+        const c = index.byId.get(id), x = at.find(a => a.c.id === id);
+        if (x && x.ok) {
+          const recent = c._since != null && c._since < s.minProgramsBetweenUses ? ` It was also used in ${c._lastSlug}.` : '';
+          lines.push(`${c ? label(c) : id}: in ${whereWords(slots[x.i])}.${recent}`);
+        } else if (x) {
+          status = status === 'no' ? 'no' : 'part';
+          const g = diagnoseMust(index, slots, s, W, w, id, c, opts);
+          lines.push(`${label(c)}: in ${whereWords(slots[x.i])}, not ${weeksWords(w)}, because ${g.why}`);
+          if (g.week) fixes.push({ kind: 'week', week: g.week });
+          fixes.push({ kind: 'strong' });
+        } else {
+          status = 'no';
+          const g = diagnoseMust(index, slots, s, W, w, id, c, opts);
+          lines.push(`${c ? label(c) : 'This class'} isn't in the draft: ${g.why}` +
+            (g.week ? ` Nearest week that works: week ${g.week}.` : w.weeks ? ' No other week works either.' : ''));
+          if (g.week) fixes.push({ kind: 'week', week: g.week });
+          if (g.anyway) fixes.push({ kind: 'anyway' });
+          fixes.push({ kind: 'strong' });
+        }
+      }
+    } else {
+      const ok = at.filter(x => x.ok);
+      for (const x of ok.slice(0, Math.max(w.count, 1))) lines.push(`${whereWords(slots[x.i])}: ${label(x.c)}.`);
+      if (ok.length < w.count) {
+        status = ok.length ? 'part' : 'no';
+        lines.push(`${ok.length ? `Only ${ok.length} of ${w.count}` : 'Not picked'}: ${whyShort(index, d, s, W, w, j, picks, opts)}`);
+      }
+      if (w.apart) {
+        const by = {};
+        for (const x of ok) by[slots[x.i].week] = (by[slots[x.i].week] || 0) + 1;
+        const same = Object.entries(by).filter(([, v]) => v > 1).map(([k]) => k);
+        if (same.length) { status = status === 'ok' ? 'part' : status; lines.push(`Two in week ${same.join(' and ')}, though you asked for different weeks.`); }
+      }
+    }
+    return { key: w.key, status, lines, fixes };
+  });
 }
 
 export { TYPES, DAY_ORDER };

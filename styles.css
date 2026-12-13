@@ -172,6 +172,44 @@ td[draggable=true] .cell { cursor: grab; }
 .excl-row button { border: 1px solid var(--line); background: var(--bg); border-radius: 4px; font-size: 12px; padding: 1px 6px; }
 .busy { opacity: .55; pointer-events: none; }
 
+/* Wish list (prefs.js): saved wishes with the draft's ✓/~/✗, and cards to confirm typed lines. */
+.wishes { display: grid; gap: 10px; margin-bottom: 12px; }
+.wishes > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; }
+.wishes > summary::-webkit-details-marker { display: none; }
+.wishes > summary h3 { margin: 0; }
+.wishes > summary::before { content: '▸'; color: var(--muted); }
+.wishes[open] > summary::before { content: '▾'; }
+.wish-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.wish, .wcard { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 6px; background: var(--bg); }
+.wish.s-ok { border-left: 4px solid var(--good); }
+.wish.s-part { border-left: 4px solid var(--warn); }
+.wish.s-no, .wcard.ask { border-left: 4px solid var(--bad); }
+.wtop { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.wraw { font-weight: 600; }
+.wmark { font-weight: 700; }
+.s-ok .wmark { color: var(--good); } .s-part .wmark { color: var(--warn); } .s-no .wmark { color: var(--bad); }
+.prio { font-size: 12px; font-weight: 700; border-radius: 10px; padding: 1px 8px; border: 1px solid currentColor; white-space: nowrap; }
+.p-must { color: var(--bad); } .p-strong { color: var(--accent); } .p-nice { color: var(--good); } .p-avoid { color: var(--muted); }
+.wclasses { margin: 0; padding-left: 18px; display: grid; gap: 2px; font-size: 14px; }
+.wlines { margin: 0; padding-left: 18px; font-size: 14px; }
+.wmeta { justify-content: space-between; }
+.wedit { display: grid; gap: 8px; border-top: 1px dashed var(--line); padding-top: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 6px 12px; min-height: 36px; min-width: 36px; font-size: 14px; }
+.chip[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+:root[data-theme="dark"] .chip[aria-pressed=true] { color: #0b1a1d; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chip[aria-pressed=true] { color: #0b1a1d; } }
+.chip.p-must, .chip.p-strong, .chip.p-nice, .chip.p-avoid { color: var(--ink); }
+.wchoices { display: grid; gap: 6px; }
+.wchoices .btn { text-align: left; }
+.wish-add { display: grid; gap: 6px; }
+.wish-add textarea { width: 100%; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.wfixtext { flex: 1; min-width: 0; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
+.wsave { position: sticky; bottom: 0; background: var(--surface); padding: 8px 0; }
+.btn.small { padding: 4px 10px; font-size: 13px; }
+.linkish { justify-self: start; }
+.wishmark { color: var(--warn); font-size: 12px; }
+
 @media (max-width: 1250px) {
   .app { grid-template-columns: 280px minmax(0, 1fr); }
   #detail { display: none; }
