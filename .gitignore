@@ -1,0 +1,9 @@
+# Class data and database copies never go in this public repo.
+.local/
+*.db
+*.sqlite
+*.sqlite3
+designer-data*.json
+catalog*.json
+node_modules/
+tests/screenshots/

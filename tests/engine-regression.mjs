@@ -1,11 +1,15 @@
 // Re-draft a past program with only the data available before it started, then compare.
-// Usage: node scripts/test.mjs data/designer-data.json rpz-28
+// Usage: node tests/engine-regression.mjs .local/catalog.json rpz-28
+// The catalog is /planner/api/catalog's JSON (tests/fetch-catalog.mjs saves it). It's RPZ's class data: keep it
+// in .local/ (git-ignored), never commit it.
 import { readFileSync } from 'node:fs';
 import { prepare, defaultSettings, generate, alternatives } from '../engine.js';
 
+if (!process.argv[2]) { console.error('Usage: node tests/engine-regression.mjs <catalog.json> [program slug, default rpz-28]'); process.exit(2); }
 const data = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const slug = process.argv[3] || 'rpz-28';
 const real = data.programs.find(p => p.slug === slug);
+if (!real) { console.error(`No program ${slug} in that catalog.`); process.exit(2); }
 const s = { ...defaultSettings(real.weeks), asOf: real.start };
 const index = prepare(structuredClone(data), s);
 const byId = new Map(data.classes.map(c => [c.id, c]));

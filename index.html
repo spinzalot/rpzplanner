@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RPZ Program Designer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="gated">
+<header>
+  <h1>RPZ Program Designer</h1>
+  <span class="data" id="dataStatus"></span>
+  <span class="spacer"></span>
+  <button class="btn open-settings" id="openSettings" type="button">Settings</button>
+  <span class="data" id="who" hidden></span>
+  <button class="btn" id="signOutBtn" type="button" hidden>Sign out</button>
+</header>
+
+<div class="app">
+  <aside class="panel" id="settings" aria-label="Designer settings">
+    <div class="row" style="justify-content:space-between">
+      <h2>Settings</h2>
+      <button class="btn close-settings" id="closeSettings" type="button" hidden>Done</button>
+    </div>
+
+    <div class="field">
+      <span class="lbl">Program length</span>
+      <div class="seg" role="group" aria-label="Weeks">
+        <button type="button" id="w6" aria-pressed="false">6 weeks</button>
+        <button type="button" id="w9" aria-pressed="true">9 weeks</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="asOf">Design as of</label>
+      <select id="asOf"></select>
+      <span class="small muted">Pick a past program to re-draft it with only the classes and history available then.</span>
+    </div>
+
+    <div class="section">
+      <h3>Ride length (min)</h3>
+      <div class="grid4" id="lengths"></div>
+      <div class="grid3" id="longSat"></div>
+    </div>
+
+    <div class="section">
+      <h3>Weekly TSS</h3>
+      <div class="grid3">
+        <label for="tssEnd">Endurance wk<input type="number" id="tssEnd" step="5"></label>
+        <label for="tssB0">Build start<input type="number" id="tssB0" step="5"></label>
+        <label for="tssB1">Build end<input type="number" id="tssB1" step="5"></label>
+      </div>
+      <span class="small muted" id="ramp"></span>
+      <label class="small muted" for="easyT">Easy-time goal for guidance (% Z1+Z2)<input type="number" id="easyT" min="50" max="95" step="5"></label>
+    </div>
+
+    <div class="section">
+      <h3>Class types, build weeks</h3>
+      <span class="lbl">Mon and Thu (0 = never)</span>
+      <div class="grid3" id="hardTypes"></div>
+      <span class="lbl">Saturday</span>
+      <div class="grid3" id="longTypes"></div>
+      <label class="small muted"><input type="checkbox" id="pzrLast"> Allow a PZR in the final week</label>
+    </div>
+
+    <div class="section">
+      <h3>Warm-up spin-ups</h3>
+      <span class="small muted">Untargeted warm-up time is filled with spin-ups: effort split evenly between Z2 and Z3, recovery in Z1. Seconds per effort and recovery:</span>
+      <div class="spin-table" id="spinTable"></div>
+      <select id="spinAdd" style="width:auto"></select>
+    </div>
+
+    <div class="section">
+      <h3>Freshness</h3>
+      <div class="field">
+        <label for="half">Favor newer classes: score halves every <b id="halfV" class="num"></b> months</label>
+        <input type="range" id="half" min="6" max="60" step="3">
+      </div>
+      <div class="field">
+        <label for="fresh">Goal fit ⟷ not used recently</label>
+        <input type="range" id="fresh" min="0" max="1" step="0.05">
+      </div>
+      <div class="field">
+        <label for="gap">Programs before a class can be reused</label>
+        <input type="number" id="gap" min="0" max="20">
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="row" style="justify-content:space-between">
+        <h3>Instructors</h3>
+      </div>
+      <div class="row">
+        <button class="btn small" type="button" id="sharesRecent">Match last 6 months of classes</button>
+        <button class="btn small" type="button" id="sharesFromOrder">Shares from order</button>
+      </div>
+      <span class="small muted">Priority order, top first, with each one's target share of program minutes.</span>
+      <div class="ins-list" id="insList"></div>
+      <span class="small muted" id="shareSum"></span>
+    </div>
+
+    <div class="section">
+      <h3>Removed from this design</h3>
+      <span class="small muted">These classes won't be picked again. Restore one to allow it.</span>
+      <div id="excludedList" class="excl-list"></div>
+    </div>
+
+    <button class="btn primary" type="button" id="genBtn">Generate 3 drafts</button>
+  </aside>
+
+  <main id="main">
+    <div class="panel empty" id="emptyState">
+      <div id="gateLoading">
+        <h2>Loading…</h2>
+        <p class="muted" id="loadingMsg">Checking your sign-in…</p>
+      </div>
+      <div id="gateSignin" hidden>
+        <h2>Sign in to start</h2>
+        <p>The planner is for the RPZ program designers. Sign in the way you sign in to RPZ Challenges.</p>
+        <div class="signins">
+          <button class="btn discord" type="button" id="discordBtn">Sign in with Discord</button>
+          <div id="googleBtn"></div>
+        </div>
+      </div>
+      <div id="gateDenied" hidden>
+        <h2>This account isn’t on the planner list</h2>
+        <p>The planner is open to the program designers only. If you should have access, send Jim this:</p>
+        <p class="idbox"><b id="deniedName"></b><br><code id="deniedId"></code></p>
+        <button class="btn" type="button" id="deniedOut">Sign in with another account</button>
+      </div>
+      <div id="gateError" hidden>
+        <h2>Couldn’t load the class data</h2>
+        <p class="muted" id="errorMsg"></p>
+        <button class="btn primary" type="button" id="retryBtn">Try again</button>
+      </div>
+      <p class="msg" id="gateMsg" hidden></p>
+    </div>
+
+    <div id="work" hidden>
+      <div class="drafts" id="draftTabs"></div>
+      <div class="panel summary" style="margin-top:12px">
+        <h3>Weekly TSS: target vs draft</h3>
+        <div id="tssChart"></div>
+        <h3 style="margin-top:14px">Minutes in each zone by week</h3>
+        <div id="zoneChart"></div>
+        <h3 style="margin-top:14px">Instructors: share of minutes vs target</h3>
+        <p class="insline" id="insChips"></p>
+        <ul class="warnings" id="warnings"></ul>
+        <div class="small muted" id="compare"></div>
+      </div>
+      <div class="panel gridpanel" style="margin-top:12px; overflow-x:auto">
+        <div class="movebar" id="moveBar" hidden><span id="moveMsg"></span><button class="btn" type="button" id="moveCancel">Cancel</button></div>
+        <table class="prog" id="grid"></table>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" type="button" id="undoBtn" disabled>Undo</button>
+        <button class="btn" type="button" id="regen">Regenerate unlocked slots</button>
+        <button class="btn" type="button" id="copyIds">Copy class IDs</button>
+        <button class="btn" type="button" id="copyReddit">Copy Reddit post</button>
+        <button class="btn" type="button" id="saveDesign">Save in this browser</button>
+        <select id="loadDesign" style="width:auto"><option value="">Open saved…</option></select>
+      </div>
+    </div>
+  </main>
+
+  <aside class="panel" id="detail" aria-label="Slot details">
+    <p class="muted small">Select a ride in the grid to see its score, reasons and alternatives.</p>
+  </aside>
+</div>
+
+<dialog id="copyDlg">
+  <div class="row" style="justify-content:space-between; margin-bottom:8px">
+    <h2 id="copyTitle">Copy</h2>
+    <button class="btn" type="button" id="copyClose">Close</button>
+  </div>
+  <p class="small muted" style="margin-top:0">Your browser blocked automatic copying. Select all and copy the text below.</p>
+  <textarea id="copyText" readonly></textarea>
+</dialog>
+<div class="toast" id="toast" role="status"></div>
+<div class="toast act" id="actToast" role="status"><span id="actMsg"></span><button type="button" id="actBtn">Undo</button></div>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
