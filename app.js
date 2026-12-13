@@ -383,9 +383,27 @@ function zbar(z, big, nt = 0) {
   return `<div class="zbar ${big ? 'big' : ''}" aria-hidden="true">${z.map((s, i) => s ? `<i class="z${i + 1}" style="flex-grow:${s}" title="${ZN[i]} ${Math.round(s / tot * 100)}%"></i>` : '').join('')}${nt ? `<i class="nt" style="flex-grow:${nt}" title="No target ${Math.round(nt / tot * 100)}%"></i>` : ''}</div>`;
 }
 
+// Grid tiles show Details (type, TSS, zone bar) or Graphs (a mini zone profile); remembered per browser.
+let tileView = store.get('rpzd-tileView') === 'graphs' ? 'graphs' : 'details';
+function renderViewToggle() {
+  $('viewDetails').setAttribute('aria-pressed', tileView === 'details');
+  $('viewGraphs').setAttribute('aria-pressed', tileView === 'graphs');
+}
+function setTileView(v) {
+  if (v === tileView) return;
+  tileView = v; store.set('rpzd-tileView', v);
+  renderViewToggle(); if (drafts.length) renderGrid();   // redraws from the drafts in memory: nothing fetched
+}
+$('viewDetails').onclick = () => setTileView('details');
+$('viewGraphs').onclick = () => setTileView('graphs');
+renderViewToggle();
+
 function renderGrid() {
   const d = drafts[cur];
   const weeks = [...new Set(d.slots.map(x => x.week))];
+  const graphs = tileView === 'graphs';
+  const span = graphs ? d.picks.reduce((m, p) => p ? Math.max(m, profileEnd(p)) : m, 60) : 0;   // the program's longest ride
+  $('grid').classList.toggle('graphs', graphs);
   const canDrag = editing && matchMedia('(pointer: fine)').matches && moveFrom == null;
   $('moveBar').hidden = moveFrom == null;
   if (moveFrom != null) $('moveMsg').textContent = `Choose where week ${d.slots[moveFrom].week} ${d.slots[moveFrom].day}'s ride goes. The two swap places.`;
@@ -402,9 +420,9 @@ function renderGrid() {
       const mm = mismatch(p, slot);
       h += `<td draggable="${canDrag}"><button type="button" class="cell${mm.length ? ' mismatch' : ''}${mv}" data-i="${i}" aria-pressed="${sel === i}"${mm.length ? ` title="${esc(mm.join('; '))}"` : ''}>
         
-        <span class="top"><span class="ins" title="${esc(p.instructor)}"><span class="full">${esc(first(p.instructor))}</span><span class="short">${esc(first(p.instructor))}</span></span><span class="badges">${p.partial ? `<span class="partial" title="Partial zone data: ${Math.round(p.noTarget / 60)} min without targets">◐</span>` : ''}${locks[slot.key] ? '<span class="lock" title="Locked">🔒</span>' : ''}${p.wished ? '<span class="wishmark" title="On the wish list">★</span>' : ''}${usesBadge(p)}</span></span>
-        <span class="meta"><span class="type t-${p.type}" title="${TYPE_LABEL[p.type]}">${SHORT[p.type]}</span><span class="num">${p.min}m</span><span class="num tss">TSS ${p.tss}</span></span>
-        ${zbar(p.zoneSec, false, p.noTarget)}
+        <span class="top"><span class="ins" title="${esc(p.instructor)}"><span class="full">${esc(first(p.instructor))}</span><span class="short">${esc(first(p.instructor))}</span></span><span class="badges">${p.partial ? `<span class="partial" title="Partial zone data: ${Math.round(p.noTarget / 60)} min without targets">◐</span>` : ''}${locks[slot.key] ? '<span class="lock" title="Locked">🔒</span>' : ''}${graphs ? `<span class="num glen">${p.min}m</span>` : ''}${p.wished ? '<span class="wishmark" title="On the wish list">★</span>' : ''}${usesBadge(p)}</span></span>
+        ${graphs ? tileGraph(p, span) : `<span class="meta"><span class="type t-${p.type}" title="${TYPE_LABEL[p.type]}">${SHORT[p.type]}</span><span class="num">${p.min}m</span><span class="num tss">TSS ${p.tss}</span></span>
+        ${zbar(p.zoneSec, false, p.noTarget)}`}
       </button></td>`;
     });
     h += '</tr>';
@@ -518,14 +536,33 @@ document.addEventListener('keydown', e => {
 });
 
 // Class profile: each zone-target segment drawn as a bar up to its zone, over time (like Sourdough's graphs).
+// Shared by the details panel and the grid's Graphs view: the same catalog data (seg, spin) and zone colors.
+// A class's length in seconds, taking a segment that runs past the stated length into account.
+function profileEnd(p) {
+  let end = p.min * 60;
+  if (p.seg) for (let i = 1; i < p.seg.length; i += 3) end = Math.max(end, p.seg[i] + 1);
+  return end;
+}
+// The zone bars: X(t) maps seconds to x, top(z) the top of zone z's band, bandH one band's height.
+// Lighter bars are the engine's estimated spin-ups and cool-down. titles: hover text per bar (details panel only).
+function zoneBars(p, X, top, bandH, titles) {
+  const mmss = t => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  const bar = (a, b, z, extra, title) => {
+    const xa = X(a), w = Math.max(1, X(b + 1) - xa);
+    return `<rect x="${xa.toFixed(1)}" y="${top(z).toFixed(1)}" width="${w.toFixed(1)}" height="${(z * bandH).toFixed(1)}" style="fill:var(--z${z})"${extra}>${titles ? `<title>${title}</title>` : ''}</rect>`;
+  };
+  let g = '';
+  for (let i = 0; i < p.seg.length; i += 3) { const a = p.seg[i], b = p.seg[i + 1], z = p.seg[i + 2]; g += bar(a, b, z, '', `Z${z} · ${mmss(a)}–${mmss(b + 1)}`); }
+  for (const [a, b, z] of p.spin || []) g += bar(a, b, z, ' opacity="0.45"', `Estimated Z${z} (${z === 1 ? 'recovery or cool-down' : 'spin-up'})`);
+  return g;
+}
 function profileGraph(p, W) {
   if (!p.seg) return data && data.version >= 2
     ? '<p class="small muted">No zone targets for this class.</p>'
     : '<p class="small muted">Load the updated designer-data.json to see the class graph here.</p>';
   // Same proportions as Sourdough's 1120×540 graphs; drawn at the panel's own width so labels stay readable.
   const H = Math.round(W * 540 / 1120), x0 = 26, x1 = W - 6, y0 = 6, y1 = H - 22, bandH = (y1 - y0) / 7;
-  let end = p.min * 60;
-  for (let i = 1; i < p.seg.length; i += 3) end = Math.max(end, p.seg[i]);
+  const end = profileEnd(p);
   const X = t => x0 + (t / end) * (x1 - x0);
   const bandTop = z => y1 - z * bandH;
   let g = `<svg class="profile" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Zone targets over the class">`;
@@ -533,18 +570,21 @@ function profileGraph(p, W) {
     g += `<rect x="${x0}" y="${bandTop(z)}" width="${x1 - x0}" height="${bandH}" fill="${z % 2 ? 'var(--bg)' : 'transparent'}"/>`;
     g += `<text x="${x0 - 6}" y="${bandTop(z) + bandH / 2 + 4}" text-anchor="end">Z${z}</text>`;
   }
-  for (let i = 0; i < p.seg.length; i += 3) {
-    const a = p.seg[i], b = p.seg[i + 1], z = p.seg[i + 2];
-    const xa = X(a), w = Math.max(1, X(b + 1) - xa);
-    g += `<rect x="${xa.toFixed(1)}" y="${bandTop(z).toFixed(1)}" width="${w.toFixed(1)}" height="${(z * bandH).toFixed(1)}" style="fill:var(--z${z})"><title>Z${z} · ${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}–${Math.floor((b + 1) / 60)}:${String((b + 1) % 60).padStart(2, '0')}</title></rect>`;
-  }
-  for (const [a, b, z] of p.spin || []) {
-    const xa = X(a), w = Math.max(1, X(b + 1) - xa);
-    g += `<rect x="${xa.toFixed(1)}" y="${bandTop(z).toFixed(1)}" width="${w.toFixed(1)}" height="${(z * bandH).toFixed(1)}" style="fill:var(--z${z})" opacity="0.45"><title>Estimated Z${z} (${z === 1 ? 'recovery or cool-down' : 'spin-up'})</title></rect>`;
-  }
+  g += zoneBars(p, X, bandTop, bandH, true);
   for (let m = 0; m * 60 <= end; m += 5) g += `<line x1="${X(m * 60)}" x2="${X(m * 60)}" y1="${y1}" y2="${y1 + 4}" stroke="var(--muted)"/><text x="${X(m * 60)}" y="${H - 8}" text-anchor="middle">${m}</text>`;
   g += `<line x1="${x0}" x2="${x1}" y1="${y1}" y2="${y1}" stroke="var(--line)"/></svg>`;
   return g + `<div class="small muted">Zone targets by minute, from Sourdough's data.${p.spin && p.spin.length ? ' Lighter bars are estimated spin-ups and cool-down.' : ''}</div>`;
+}
+// The grid's Graphs view: a mini profile per tile. Every tile shares one time scale (span = the program's longest
+// ride, each graph from the left edge) and the fixed Z1–Z7 height, so lengths and shapes compare at a glance.
+// The viewBox is stretched to the tile (all tiles are the same width), so seconds per pixel match across tiles.
+const TILE_W = 1000, TILE_H = 70;
+function tileGraph(p, span) {
+  if (!p.seg) return '<span class="tgraph none">No profile</span>';
+  const bandH = TILE_H / 7, X = t => (t / span) * TILE_W, top = z => TILE_H - z * bandH;
+  let g = `<svg class="tgraph" viewBox="0 0 ${TILE_W} ${TILE_H}" preserveAspectRatio="none" role="img" aria-label="Zone profile, ${p.min} min">`;
+  for (let z = 1; z <= 7; z += 2) g += `<rect x="0" y="${top(z).toFixed(1)}" width="${TILE_W}" height="${bandH.toFixed(1)}" fill="var(--bg)"/>`;
+  return g + zoneBars(p, X, top, bandH, false) + '</svg>';
 }
 
 // Count of prior programs that used this class; nothing shown for a class never used.
